@@ -1,6 +1,5 @@
 #include <unistd.h>
 #include <errno.h>
-#include <limits.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -8,53 +7,42 @@
 
 char *getcwd(char *buf, size_t size)
 {
-	char *grown;
-	int allocated = 0;
+	char *result;
+	size_t length;
+	int allocated = !buf;
 	long ret;
-	
-	if (!buf) {
-		if (!size) size = 128;
-		buf = malloc(size);
-		if (!buf) {
-			errno = ENOMEM;
+
+	if (!size) {
+		if (!allocated) {
+			errno = EINVAL;
 			return NULL;
 		}
-		allocated = 1;
-	} else if (!size) {
-		errno = EINVAL;
-		return NULL;
+		size = 128;
 	}
-	
-	retry:
-	ret = syscall(SYS_getcwd, buf, size);
-	if (ret < 0) {
-		if (allocated && errno == ERANGE && size <= SIZE_MAX/2) {
-			size *= 2;
-			grown = realloc(buf, size);
-			if (!grown) {
-				free(buf);
-				return NULL;
-			}
-			buf = grown;
-			goto retry;
-		}
-		if (allocated) free(buf);
-		return NULL;
-	}
-	
-	if (ret == 0 || buf[0] != '/') {
-		errno = ENOENT;
-		if (allocated) free(buf);
-		return NULL;
-	}
-	
-	if (allocated) {
-		char *result;
 
-		result = strdup(buf);
+	for (;;) {
+		if (allocated) {
+			buf = malloc(size);
+			if (!buf) return NULL;
+		}
+		ret = syscall(SYS_getcwd, buf, size);
+		if (ret >= 0) break;
+		if (!allocated) return NULL;
 		free(buf);
-		return result;
+		if (errno != ERANGE || size > SIZE_MAX/2) return NULL;
+		size *= 2;
 	}
-	
-	return buf;
+
+	if (ret == 0 || buf[0] != '/') {
+		if (allocated) free(buf);
+		errno = ENOENT;
+		return NULL;
+	}
+	if (!allocated) return buf;
+	length = strlen(buf) + 1;
+	if (length == size) return buf;
+	result = malloc(length);
+	if (result) memcpy(result, buf, length);
+	free(buf);
+	return result;
 }

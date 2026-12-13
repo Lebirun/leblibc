@@ -137,10 +137,10 @@ void *memmem(const void *h0, size_t k, const void *n0, size_t l)
 	if (k<l) return 0;
 
 	
-	h = memchr(h0, *n, k);
+	h = memchr(h0, *n, k-l+1);
 	if (!h || l==1) return (void *)h;
 	k -= h - (const unsigned char *)h0;
-	if (k<l) return 0;
+	if (k == l) return memcmp(h, n, l) ? 0 : (void *)h;
 	if (l==2) return twobyte_memmem(h, k, n);
 	if (l==3) return threebyte_memmem(h, k, n);
 	if (l==4) return fourbyte_memmem(h, k, n);

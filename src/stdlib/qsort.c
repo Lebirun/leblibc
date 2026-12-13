@@ -95,18 +95,15 @@ static void sift(unsigned char *head, size_t width, cmpfun cmp, void *arg, int p
 		rt = head - width;
 		lf = head - width - lp[pshift - 2];
 
-		if(cmp(ar[0], lf, arg) >= 0 && cmp(ar[0], rt, arg) >= 0) {
-			break;
-		}
 		if(cmp(lf, rt, arg) >= 0) {
-			ar[i++] = lf;
 			head = lf;
 			pshift -= 1;
 		} else {
-			ar[i++] = rt;
 			head = rt;
 			pshift -= 2;
 		}
+		if(cmp(ar[0], head, arg) >= 0) break;
+		ar[i++] = head;
 	}
 	cycle(width, ar, i);
 }
@@ -159,7 +156,7 @@ void __qsort_r(void *base, size_t nel, size_t width, cmpfun cmp, void *arg)
 	int pshift = 1;
 	int trail;
 
-	if (!size) return;
+	if (nel < 2 || !size) return;
 
 	head = base;
 	high = head + size - width;

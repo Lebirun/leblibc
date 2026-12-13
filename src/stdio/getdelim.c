@@ -8,7 +8,7 @@ ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restric
 {
 	char *tmp;
 	unsigned char *z;
-	size_t k;
+	size_t k, m;
 	size_t i=0;
 	int c;
 
@@ -23,6 +23,7 @@ ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restric
 	}
 
 	if (!*s) *n=0;
+	delim = (unsigned char)delim;
 
 	for (;;) {
 		if (f->rpos != f->rend) {
@@ -32,24 +33,24 @@ ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restric
 			z = 0;
 			k = 0;
 		}
-		if (i+k >= *n) {
-			size_t m = i+k+2;
-			if (!z && m < SIZE_MAX/4) m += m/2;
+		if (k && i+k >= *n) {
+			m = i+k+2;
+			if (!*n && k <= 2) m = 3;
+			else if (!z && m < SIZE_MAX/4) m += m/2;
 			tmp = realloc(*s, m);
-			if (!tmp) {
+			if (!tmp && m > i+k+2) {
 				m = i+k+2;
 				tmp = realloc(*s, m);
-				if (!tmp) {
-					
-					k = *n-i;
-					memcpy(*s+i, f->rpos, k);
-					f->rpos += k;
-					f->mode |= f->mode-1;
-					f->flags |= F_ERR;
-					FUNLOCK(f);
-					errno = ENOMEM;
-					return -1;
-				}
+			}
+			if (!tmp) {
+				k = *n-i;
+				if (k) memcpy(*s+i, f->rpos, k);
+				f->rpos += k;
+				f->mode |= f->mode-1;
+				f->flags |= F_ERR;
+				FUNLOCK(f);
+				errno = ENOMEM;
+				return -1;
 			}
 			*s = tmp;
 			*n = m;
@@ -67,9 +68,12 @@ ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restric
 			}
 			break;
 		}
-		
+
 		if (i+1 >= *n) *--f->rpos = c;
-		else if (((*s)[i++] = c) == delim) break;
+		else {
+			(*s)[i++] = c;
+			if (c == delim) break;
+		}
 	}
 	(*s)[i] = 0;
 

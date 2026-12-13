@@ -8,10 +8,13 @@ size_t strcspn(const char *s, const char *c)
 	const char *a = s;
 	size_t byteset[32/sizeof(size_t)];
 
+	if (!*s) return 0;
 	if (!c[0] || !c[1]) return __strchrnul(s, *c)-a;
 
 	memset(byteset, 0, sizeof byteset);
-	for (; *c && BITOP(byteset, *(unsigned char *)c, |=); c++);
-	for (; *s && !BITOP(byteset, *(unsigned char *)s, &); s++);
+	do {
+		BITOP(byteset, *(unsigned char *)c, |=);
+	} while (*c++);
+	for (; !BITOP(byteset, *(unsigned char *)s, &); s++);
 	return s-a;
 }

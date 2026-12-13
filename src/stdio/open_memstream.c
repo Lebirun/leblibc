@@ -48,12 +48,16 @@ static size_t ms_write(FILE *f, const unsigned char *buf, size_t len)
 		newbuf = realloc(c->buf, len2);
 		if (!newbuf) return 0;
 		*c->bufp = c->buf = newbuf;
-		memset(c->buf + c->space, 0, len2 - c->space);
 		c->space = len2;
 	}
-	memcpy(c->buf+c->pos, buf, len);
+	if (c->pos > c->len)
+		memset(c->buf + c->len, 0, c->pos - c->len);
+	if (len) memcpy(c->buf+c->pos, buf, len);
 	c->pos += len;
-	if (c->pos >= c->len) c->len = c->pos;
+	if (c->pos >= c->len) {
+		c->len = c->pos;
+		c->buf[c->len] = 0;
+	}
 	*c->sizep = c->pos;
 	return len;
 }

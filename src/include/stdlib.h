@@ -3,6 +3,7 @@
 
 #include "../../include/stdlib.h"
 
+hidden size_t __env_find(const char *, size_t);
 hidden int __putenv(char *, size_t, char *);
 hidden void __env_rm_add(char *, char *);
 hidden int __mkostemps(char *, int, int);

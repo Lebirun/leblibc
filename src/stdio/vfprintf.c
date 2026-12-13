@@ -124,7 +124,7 @@ static void pop_arg(union arg *arg, int type, va_list *ap)
 
 static void out(FILE *f, const char *s, size_t l)
 {
-	if (!ferror(f)) __fwritex((void *)s, l, f);
+	if (l && !ferror(f)) __fwritex((void *)s, l, f);
 }
 
 static void pad(FILE *f, char c, int w, int l, int fl)
@@ -132,6 +132,12 @@ static void pad(FILE *f, char c, int w, int l, int fl)
 	char pad[256];
 	if (fl & (LEFT_ADJ | ZERO_PAD) || l >= w) return;
 	l = w - l;
+	if (ferror(f)) return;
+	if (f->wend && l <= f->wend - f->wpos) {
+		memset(f->wpos, c, l);
+		f->wpos += l;
+		return;
+	}
 	memset(pad, c, l>sizeof pad ? sizeof pad : l);
 	for (; l >= sizeof pad; l -= sizeof pad)
 		out(f, pad, sizeof pad);

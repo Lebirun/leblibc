@@ -90,7 +90,7 @@ static char *twoway_strstr(const unsigned char *h, const unsigned char *n)
 	mem = 0;
 
 	
-	z = h;
+	z = h + l;
 
 	
 	for (;;) {

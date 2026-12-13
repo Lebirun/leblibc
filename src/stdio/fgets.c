@@ -23,9 +23,9 @@ char *fgets(char *restrict s, int n, FILE *restrict f)
 
 	while (n) {
 		if (f->rpos != f->rend) {
-			z = memchr(f->rpos, '\n', f->rend - f->rpos);
-			k = z ? z - f->rpos + 1 : f->rend - f->rpos;
-			k = MIN(k, n);
+			k = MIN(f->rend - f->rpos, n);
+			z = memchr(f->rpos, '\n', k);
+			if (z) k = z - f->rpos + 1;
 			memcpy(p, f->rpos, k);
 			f->rpos += k;
 			p += k;

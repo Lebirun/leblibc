@@ -6,7 +6,7 @@ memcpy:
 __memcpy_fwd:
 	mov %rdi,%rax
 	cmp $8,%rdx
-	jc 1f
+	jc 3f
 	test $7,%edi
 	jz 1f
 2:	movsb
@@ -17,7 +17,7 @@ __memcpy_fwd:
 	shr $3,%rcx
 	rep
 	movsq
-	and $7,%edx
+3:	and $7,%edx
 	jz 1f
 2:	movsb
 	dec %edx
