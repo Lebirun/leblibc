@@ -6,19 +6,19 @@
 
 int sendmmsg(int fd, struct mmsghdr *msgvec, unsigned int vlen, unsigned int flags)
 {
-#if LONG_MAX > INT_MAX
-	
-	int i;
+	long result;
+	unsigned int i;
+	ssize_t sent;
+
 	if (!vlen) return 0;
-	for (i=0; i<vlen; i++) {
-		
-		ssize_t r = sendmsg(fd, &msgvec[i].msg_hdr, flags);
-		if (r < 0) goto error;
-		msgvec[i].msg_len = r;
+	if (vlen > INT_MAX) return __syscall_ret(-EINVAL);
+	result = __syscall_cp(SYS_sendmmsg, fd, msgvec, vlen, flags);
+	if (result != -ENOSYS) return __syscall_ret(result);
+
+	for (i = 0; i < vlen; i++) {
+		sent = sendmsg(fd, &msgvec[i].msg_hdr, flags);
+		if (sent < 0) return i ? (int)i : -1;
+		msgvec[i].msg_len = sent;
 	}
-error:
-	return i ? i : -1;
-#else
-	return syscall_cp(SYS_sendmmsg, fd, msgvec, vlen, flags);
-#endif
+	return (int)i;
 }
