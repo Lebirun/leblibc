@@ -20,6 +20,9 @@ char *tmpnam(char *buf)
 		r = __syscall(SYS_readlinkat, AT_FDCWD, s, &probe, 1);
 #endif
 		if (r == -ENOENT) return strcpy(buf ? buf : internal, s);
-		if (r < 0 && r != -EINVAL) return 0;
+		if (r < 0 && r != -EINVAL) {
+			errno = -r;
+			return 0;
+		}
 	}
 }

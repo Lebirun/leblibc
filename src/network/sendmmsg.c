@@ -9,6 +9,7 @@ int sendmmsg(int fd, struct mmsghdr *msgvec, unsigned int vlen, unsigned int fla
 	long result;
 	unsigned int i;
 	ssize_t sent;
+	size_t j, remaining;
 
 	if (!vlen) return 0;
 	if (vlen > INT_MAX) return __syscall_ret(-EINVAL);
@@ -19,6 +20,12 @@ int sendmmsg(int fd, struct mmsghdr *msgvec, unsigned int vlen, unsigned int fla
 		sent = sendmsg(fd, &msgvec[i].msg_hdr, flags);
 		if (sent < 0) return i ? (int)i : -1;
 		msgvec[i].msg_len = sent;
+		remaining = sent;
+		for (j = 0; j < msgvec[i].msg_hdr.msg_iovlen; j++) {
+			if (msgvec[i].msg_hdr.msg_iov[j].iov_len > remaining)
+				return (int)i + 1;
+			remaining -= msgvec[i].msg_hdr.msg_iov[j].iov_len;
+		}
 	}
 	return (int)i;
 }

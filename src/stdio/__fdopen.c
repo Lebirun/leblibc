@@ -10,15 +10,35 @@ FILE *__fdopen(int fd, const char *mode)
 {
 	FILE *f;
 	struct winsize wsz;
+	int flags;
+	int wanted;
+	int result;
 
 	
-	if (!strchr("rwa", *mode)) {
+	if (!*mode || !strchr("rwa", *mode)) {
 		errno = EINVAL;
 		return 0;
 	}
 
 	
+	flags = fcntl(fd, F_GETFL);
+	if (flags < 0) return 0;
+	wanted = __fmodeflags(mode) & O_ACCMODE;
+	if ((flags & O_PATH) || ((flags & O_ACCMODE) != O_RDWR &&
+	                         (flags & O_ACCMODE) != wanted)) {
+		errno = EINVAL;
+		return 0;
+	}
 	if (!(f=malloc(sizeof *f + UNGET + BUFSIZ))) return 0;
+
+	result = 0;
+	if (strchr(mode, 'e')) result = fcntl(fd, F_SETFD, FD_CLOEXEC);
+	if (!result && *mode == 'a' && !(flags & O_APPEND))
+		result = fcntl(fd, F_SETFL, flags | O_APPEND);
+	if (result < 0) {
+		free(f);
+		return 0;
+	}
 
 	
 	memset(f, 0, sizeof *f);
@@ -27,15 +47,7 @@ FILE *__fdopen(int fd, const char *mode)
 	if (!strchr(mode, '+')) f->flags = (*mode == 'r') ? F_NOWR : F_NORD;
 
 	
-	if (strchr(mode, 'e')) __syscall(SYS_fcntl, fd, F_SETFD, FD_CLOEXEC);
-
-	
-	if (*mode == 'a') {
-		int flags = __syscall(SYS_fcntl, fd, F_GETFL);
-		if (!(flags & O_APPEND))
-			__syscall(SYS_fcntl, fd, F_SETFL, flags | O_APPEND);
-		f->flags |= F_APP;
-	}
+	if (*mode == 'a' || (flags & O_APPEND)) f->flags |= F_APP;
 
 	f->fd = fd;
 	f->buf = (unsigned char *)f + sizeof *f + UNGET;

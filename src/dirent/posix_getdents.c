@@ -7,5 +7,5 @@ ssize_t posix_getdents(int fd, void *buf, size_t len, int flags)
 {
 	if (flags) return __syscall_ret(-EOPNOTSUPP);
 	if (len>INT_MAX) len = INT_MAX;
-	return syscall(SYS_getdents, fd, buf, len);
+	return syscall(SYS_getdents64, fd, buf, len);
 }

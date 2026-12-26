@@ -32,6 +32,9 @@ static int __sys_dup2(int old, int new)
 static int child(void *args_vp)
 {
 	int i, ret;
+	int (*exec)(const char *, char *const *, char *const *);
+	struct fdop *op;
+	int fd;
 	struct sigaction sa = {0};
 	struct args *args = args_vp;
 	int p = args->p[1];
@@ -76,8 +79,6 @@ static int child(void *args_vp)
 			goto fail;
 
 	if (fa && fa->__actions) {
-		struct fdop *op;
-		int fd;
 		for (op = fa->__actions; op->next; op = op->next);
 		for (; op; op = op->prev) {
 			
@@ -109,6 +110,7 @@ static int child(void *args_vp)
 				}
 				break;
 			case FDOP_OPEN:
+				__syscall(SYS_close, op->fd);
 				fd = __sys_open(op->path, op->oflag, op->mode);
 				if ((ret=fd) < 0) goto fail;
 				if (fd != op->fd) {
@@ -117,14 +119,13 @@ static int child(void *args_vp)
 					__syscall(SYS_close, fd);
 				}
 				break;
-			case FDOP_CHDIR: {
-				int dfd = __sys_open(op->path, O_RDONLY | O_DIRECTORY, 0);
-				if ((ret = dfd) < 0) goto fail;
-				ret = __syscall(SYS_fchdir, dfd);
-				__syscall(SYS_close, dfd);
+			case FDOP_CHDIR:
+				fd = __sys_open(op->path, O_RDONLY | O_DIRECTORY, 0);
+				if ((ret = fd) < 0) goto fail;
+				ret = __syscall(SYS_fchdir, fd);
+				__syscall(SYS_close, fd);
 				if (ret < 0) goto fail;
 				break;
-			}
 			case FDOP_FCHDIR:
 				ret = __syscall(SYS_fchdir, op->fd);
 				if (ret<0) goto fail;
@@ -139,8 +140,7 @@ static int child(void *args_vp)
 	pthread_sigmask(SIG_SETMASK, (attr->__flags & POSIX_SPAWN_SETSIGMASK)
 		? &attr->__mask : &args->oldmask, 0);
 
-	int (*exec)(const char *, char *const *, char *const *) =
-		attr->__fn ? (int (*)())attr->__fn : execve;
+	exec = attr->__fn ? (int (*)())attr->__fn : execve;
 
 	exec(args->path, args->argv, args->envp);
 	ret = -errno;
@@ -149,9 +149,8 @@ fail:
 	
 	ret = -ret;
 	if (ret) {
-		int r;
-		do r = __syscall(SYS_write, p, &ret, sizeof ret);
-		while (r<0 && r!=-EPIPE);
+		do i = __syscall(SYS_write, p, &ret, sizeof ret);
+		while (i == -EINTR);
 	}
 	_exit(127);
 }
@@ -164,6 +163,7 @@ int posix_spawn(pid_t *restrict res, const char *restrict path,
 	pid_t pid;
 	char stack[1024+PATH_MAX];
 	int ec=0, cs;
+	ssize_t n;
 	struct args args;
 
 	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cs);
@@ -190,8 +190,13 @@ int posix_spawn(pid_t *restrict res, const char *restrict path,
 	UNLOCK(__abort_lock);
 
 	if (pid > 0) {
-		if (read(args.p[0], &ec, sizeof ec) != sizeof ec) ec = 0;
-		else waitpid(pid, &(int){0}, 0);
+		do n = read(args.p[0], &ec, sizeof ec);
+		while (n < 0 && errno == EINTR);
+		if (n == sizeof ec) {
+			while (waitpid(pid, 0, 0) < 0 && errno == EINTR);
+		} else {
+			ec = n < 0 ? errno : 0;
+		}
 	} else {
 		ec = -pid;
 	}

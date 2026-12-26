@@ -1,19 +1,17 @@
 #include <dirent.h>
 #include <errno.h>
-#include <stddef.h>
 #include <stdlib.h>
 #include <limits.h>
 #include "__dirent.h"
 #include "syscall.h"
+#include "lock.h"
 
-typedef char dirstream_buf_alignment_check[1-2*(int)(
-	offsetof(struct __dirstream, buf) % sizeof(off_t))];
-
-struct dirent *readdir(DIR *dir)
+struct dirent *__readdir_unlocked(DIR *dir)
 {
 	struct dirent *de;
 	char *resized;
 	int len;
+	size_t capacity;
 	
 	if (dir->buf_pos >= dir->buf_end) {
 		if (!dir->buf) {
@@ -22,20 +20,22 @@ struct dirent *readdir(DIR *dir)
 			if (!dir->buf) return 0;
 		}
 		for (;;) {
-			len = __syscall(SYS_getdents, dir->fd, dir->buf,
+			len = __syscall(SYS_getdents64, dir->fd, dir->buf,
 			                dir->buf_capacity);
 			if (len != -EINVAL) break;
-			if (dir->buf_capacity > UINT_MAX / 2) {
+			if (dir->buf_capacity == USHRT_MAX) {
 				errno = EOVERFLOW;
 				return 0;
 			}
-			resized = realloc(dir->buf, dir->buf_capacity * 2);
+			capacity = dir->buf_capacity * 2;
+			if (capacity > USHRT_MAX) capacity = USHRT_MAX;
+			resized = realloc(dir->buf, capacity);
 			if (!resized) return 0;
 			dir->buf = resized;
-			dir->buf_capacity *= 2;
+			dir->buf_capacity = capacity;
 		}
 		if (len <= 0) {
-			if (len < 0 && len != -ENOENT) errno = -len;
+			if (len < 0) errno = -len;
 			return 0;
 		}
 		dir->buf_end = len;
@@ -45,4 +45,14 @@ struct dirent *readdir(DIR *dir)
 	dir->buf_pos += de->d_reclen;
 	dir->tell = de->d_off;
 	return de;
+}
+
+struct dirent *readdir(DIR *dir)
+{
+	struct dirent *entry;
+
+	LOCK(dir->lock);
+	entry = __readdir_unlocked(dir);
+	UNLOCK(dir->lock);
+	return entry;
 }

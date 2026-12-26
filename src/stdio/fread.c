@@ -1,15 +1,27 @@
 #include "stdio_impl.h"
 #include <string.h>
+#include <errno.h>
+#include <stdint.h>
 
 #define MIN(a,b) ((a)<(b) ? (a) : (b))
 
 size_t fread(void *restrict destv, size_t size, size_t nmemb, FILE *restrict f)
 {
 	unsigned char *dest = destv;
-	size_t len = size*nmemb, l = len, k;
-	if (!size) nmemb = 0;
+	size_t len, l, k;
 
 	FLOCK(f);
+	if (!size || !nmemb) {
+		FUNLOCK(f);
+		return 0;
+	}
+	if (nmemb > SIZE_MAX / size) {
+		f->flags |= F_ERR;
+		FUNLOCK(f);
+		errno = EOVERFLOW;
+		return 0;
+	}
+	l = len = size * nmemb;
 
 	f->mode |= f->mode-1;
 

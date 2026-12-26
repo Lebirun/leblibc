@@ -9,11 +9,14 @@ DIR *fdopendir(int fd)
 {
 	DIR *dir;
 	struct stat st;
+	int flags;
 
 	if (fstat(fd, &st) < 0) {
 		return 0;
 	}
-	if (fcntl(fd, F_GETFL) & O_PATH) {
+	flags = fcntl(fd, F_GETFL);
+	if (flags < 0) return 0;
+	if (flags & O_PATH) {
 		errno = EBADF;
 		return 0;
 	}
@@ -25,7 +28,10 @@ DIR *fdopendir(int fd)
 		return 0;
 	}
 
-	fcntl(fd, F_SETFD, FD_CLOEXEC);
+	if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+		free(dir);
+		return 0;
+	}
 	dir->fd = fd;
 	return dir;
 }

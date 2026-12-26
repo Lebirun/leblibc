@@ -8,3 +8,5 @@ struct __dirstream
 	size_t buf_capacity;
 	char *buf;
 };
+
+hidden struct dirent *__readdir_unlocked(DIR *);

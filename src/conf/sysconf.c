@@ -219,7 +219,7 @@ long sysconf(int name)
 		return values[name];
 	} else if (values[name] < -256) {
 		struct rlimit lim;
-		getrlimit(values[name]&16383, &lim);
+		if (getrlimit(values[name]&16383, &lim) < 0) return -1;
 		if (lim.rlim_cur == RLIM_INFINITY)
 			return -1;
 		return lim.rlim_cur > LONG_MAX ? LONG_MAX : lim.rlim_cur;

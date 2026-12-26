@@ -43,10 +43,16 @@ static size_t ms_write(FILE *f, const unsigned char *buf, size_t len)
 		f->wpos = f->wbase;
 		if (ms_write(f, f->wbase, len2) < len2) return 0;
 	}
+	if (len > SSIZE_MAX - c->pos) {
+		errno = EOVERFLOW;
+		goto fail;
+	}
 	if (len + c->pos >= c->space) {
-		len2 = 2*c->space+1 | c->pos+len+1;
+		len2 = c->pos + len + 1;
+		if (c->space <= SSIZE_MAX / 2 && len2 < 2 * c->space)
+			len2 = 2 * c->space;
 		newbuf = realloc(c->buf, len2);
-		if (!newbuf) return 0;
+		if (!newbuf) goto fail;
 		*c->bufp = c->buf = newbuf;
 		c->space = len2;
 	}
@@ -60,6 +66,10 @@ static size_t ms_write(FILE *f, const unsigned char *buf, size_t len)
 	}
 	*c->sizep = c->pos;
 	return len;
+fail:
+	f->flags |= F_ERR;
+	f->wpos = f->wbase = f->wend = 0;
+	return 0;
 }
 
 static int ms_close(FILE *f)
@@ -83,7 +93,8 @@ FILE *open_memstream(char **bufp, size_t *sizep)
 
 	f->c.bufp = bufp;
 	f->c.sizep = sizep;
-	f->c.pos = f->c.len = f->c.space = *sizep = 0;
+	*sizep = 0;
+	f->c.space = 1;
 	f->c.buf = *bufp = buf;
 	*buf = 0;
 

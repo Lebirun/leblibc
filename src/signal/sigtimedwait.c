@@ -25,8 +25,5 @@ static int do_sigtimedwait(const sigset_t *restrict mask, siginfo_t *restrict si
 
 int sigtimedwait(const sigset_t *restrict mask, siginfo_t *restrict si, const struct timespec *restrict timeout)
 {
-	int ret;
-	do ret = do_sigtimedwait(mask, si, timeout);
-	while (ret==-EINTR);
-	return __syscall_ret(ret);
+	return __syscall_ret(do_sigtimedwait(mask, si, timeout));
 }

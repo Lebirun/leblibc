@@ -7,18 +7,48 @@
 
 extern char **__environ;
 
-int __execvpe(const char *file, char *const argv[], char *const envp[])
+static int exec_script(const char *path, char *const argv[], char *const envp[])
+{
+	size_t i, argc, tail;
+	char **args;
+	int error;
+
+	for (argc = 0; argv && argv[argc]; argc++);
+	tail = argc ? argc - 1 : 0;
+	if (tail > SIZE_MAX / sizeof(*args) - 3) {
+		errno = E2BIG;
+		return -1;
+	}
+	args = malloc((tail + 3) * sizeof(*args));
+	if (!args) return -1;
+	args[0] = "/bin/sh";
+	args[1] = (char *)path;
+	for (i = 0; i < tail; i++) args[i+2] = argv[i+1];
+	args[tail+2] = NULL;
+	execve(args[0], args, envp);
+	error = errno;
+	free(args);
+	errno = error;
+	return -1;
+}
+
+static int exec_path(const char *file, char *const argv[], char *const envp[],
+                     int shell)
 {
 	const char *p, *z, *path;
 	size_t k, segment_len, total, capacity = 0;
 	char *b = 0, *candidate;
 	int seen_eacces = 0;
+	int error;
 
 	errno = ENOENT;
 	if (!*file) return -1;
 
 	z = __strchrnul(file, '/');
-	if (*z) return execve(file, argv, envp);
+	if (*z) {
+		execve(file, argv, envp);
+		return shell && errno == ENOEXEC ? exec_script(file, argv, envp) : -1;
+	}
 
 	k = z-file;
 	path = getenv("PATH");
@@ -29,7 +59,7 @@ int __execvpe(const char *file, char *const argv[], char *const envp[])
 		z = __strchrnul(p, ':');
 		segment_len = z-p;
 		if (!segment_len) {
-			execve(file, argv, envp);
+			candidate = (char *)file;
 		} else {
 			if (k > SIZE_MAX-2 || segment_len > SIZE_MAX-k-2) {
 				free(b);
@@ -47,7 +77,14 @@ int __execvpe(const char *file, char *const argv[], char *const envp[])
 			}
 			candidate = b+(capacity-total);
 			memcpy(candidate, p, segment_len);
-			execve(candidate, argv, envp);
+		}
+		execve(candidate, argv, envp);
+		if (shell && errno == ENOEXEC) {
+			exec_script(candidate, argv, envp);
+			error = errno;
+			free(b);
+			errno = error;
+			return -1;
 		}
 		switch (errno) {
 		case EACCES:
@@ -66,9 +103,17 @@ int __execvpe(const char *file, char *const argv[], char *const envp[])
 	return -1;
 }
 
-int execvp(const char *file, char *const argv[])
+int __execvpe(const char *file, char *const argv[], char *const envp[])
 {
-	return __execvpe(file, argv, __environ);
+	return exec_path(file, argv, envp, 0);
 }
 
-weak_alias(__execvpe, execvpe);
+int execvp(const char *file, char *const argv[])
+{
+	return exec_path(file, argv, __environ, 1);
+}
+
+int execvpe(const char *file, char *const argv[], char *const envp[])
+{
+	return exec_path(file, argv, envp, 1);
+}

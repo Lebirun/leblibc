@@ -18,7 +18,7 @@ char *mktemp(char *template)
 
 	do {
 		__randname(template+l-6);
-		if (stat(template, &st)) {
+		if (lstat(template, &st)) {
 			if (errno != ENOENT) *template = 0;
 			return template;
 		}

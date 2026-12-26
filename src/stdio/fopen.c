@@ -10,7 +10,7 @@ FILE *fopen(const char *restrict filename, const char *restrict mode)
 	int flags;
 
 	
-	if (!strchr("rwa", *mode)) {
+	if (!*mode || !strchr("rwa", *mode)) {
 		errno = EINVAL;
 		return 0;
 	}
@@ -20,8 +20,6 @@ FILE *fopen(const char *restrict filename, const char *restrict mode)
 
 	fd = sys_open(filename, flags, 0666);
 	if (fd < 0) return 0;
-	if (flags & O_CLOEXEC)
-		__syscall(SYS_fcntl, fd, F_SETFD, FD_CLOEXEC);
 
 	f = __fdopen(fd, mode);
 	if (f) return f;

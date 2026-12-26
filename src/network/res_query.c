@@ -5,9 +5,16 @@
 int res_query(const char *name, int class, int type, unsigned char *dest, int len)
 {
 	unsigned char q[280];
-	int ql = __res_mkquery(0, name, class, type, 0, 0, 0, q, sizeof q);
+	int ql;
+	int r;
+
+	if (len < 12) {
+		h_errno = NO_RECOVERY;
+		return -1;
+	}
+	ql = __res_mkquery(0, name, class, type, 0, 0, 0, q, sizeof q);
 	if (ql < 0) return ql;
-	int r = __res_send(q, ql, dest, len);
+	r = __res_send(q, ql, dest, len);
 	if (r<12) {
 		h_errno = TRY_AGAIN;
 		return -1;
@@ -16,7 +23,11 @@ int res_query(const char *name, int class, int type, unsigned char *dest, int le
 		h_errno = HOST_NOT_FOUND;
 		return -1;
 	}
-	if ((dest[3] & 15) == 0 && !dest[6] && !dest[7]) {
+	if ((dest[3] & 15) != 0) {
+		h_errno = (dest[3] & 15) == 2 ? TRY_AGAIN : NO_RECOVERY;
+		return -1;
+	}
+	if (!dest[6] && !dest[7]) {
 		h_errno = NO_DATA;
 		return -1;
 	}

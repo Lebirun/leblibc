@@ -1,22 +1,49 @@
 #include "stdio_impl.h"
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <string.h>
+#include <errno.h>
 
 FILE *freopen(const char *restrict filename, const char *restrict mode, FILE *restrict f)
 {
-	int fl = __fmodeflags(mode);
+	int fl;
+	int old_flags;
+	int wanted;
+	int error;
 	FILE *f2;
+	struct stat st;
 
 	FLOCK(f);
 
+	if (!*mode || !strchr("rwa", *mode)) {
+		errno = EINVAL;
+		goto fail;
+	}
+	fl = __fmodeflags(mode);
 	fflush(f);
 
 	if (!filename) {
-		if (fl&O_CLOEXEC)
-			__syscall(SYS_fcntl, f->fd, F_SETFD, FD_CLOEXEC);
-		fl &= ~(O_CREAT|O_EXCL|O_CLOEXEC);
-		if (syscall(SYS_fcntl, f->fd, F_SETFL, fl) < 0)
+		old_flags = fcntl(f->fd, F_GETFL);
+		if (old_flags < 0) goto fail;
+		wanted = fl & O_ACCMODE;
+		if ((old_flags & O_ACCMODE) != O_RDWR &&
+		    (old_flags & O_ACCMODE) != wanted) {
+			errno = EINVAL;
 			goto fail;
+		}
+		if (fl & O_TRUNC) {
+			if (fstat(f->fd, &st) < 0) goto fail;
+			if (S_ISREG(st.st_mode) && ftruncate(f->fd, 0) < 0) goto fail;
+		}
+		if (fcntl(f->fd, F_SETFL, (old_flags & ~O_APPEND) | (fl & O_APPEND)) < 0)
+			goto fail;
+		if (fcntl(f->fd, F_SETFD, fl & O_CLOEXEC ? FD_CLOEXEC : 0) < 0)
+			goto fail;
+		f->flags &= ~(F_NORD | F_NOWR | F_APP | F_EOF | F_ERR);
+		if (wanted == O_RDONLY) f->flags |= F_NOWR;
+		if (wanted == O_WRONLY) f->flags |= F_NORD;
+		if (fl & O_APPEND) f->flags |= F_APP;
 	} else {
 		f2 = fopen(filename, mode);
 		if (!f2) goto fail;
@@ -40,6 +67,8 @@ FILE *freopen(const char *restrict filename, const char *restrict mode, FILE *re
 fail2:
 	fclose(f2);
 fail:
+	error = errno;
 	fclose(f);
+	errno = error;
 	return NULL;
 }

@@ -56,16 +56,17 @@ static size_t cookiewrite(FILE *f, const unsigned char *buf, size_t len)
 	struct fcookie *fc = f->cookie;
 	ssize_t ret;
 	size_t len2 = f->wpos - f->wbase;
-	if (!fc->iofuncs.write) return len;
 	if (len2) {
 		f->wpos = f->wbase;
 		if (cookiewrite(f, f->wpos, len2) < len2) return 0;
 	}
-	ret = fc->iofuncs.write(fc->cookie, (const char *) buf, len);
-	if (ret < 0) {
+	if (!len) return 0;
+	ret = fc->iofuncs.write ? fc->iofuncs.write(fc->cookie, (const char *)buf, len) : -1;
+	if (ret < 0 || (size_t)ret < len) {
+		if (!fc->iofuncs.write) errno = EBADF;
 		f->wpos = f->wbase = f->wend = 0;
 		f->flags |= F_ERR;
-		return 0;
+		return ret > 0 ? ret : 0;
 	}
 	return ret;
 }
@@ -100,7 +101,7 @@ FILE *fopencookie(void *cookie, const char *mode, cookie_io_functions_t iofuncs)
 	struct cookie_FILE *f;
 
 	
-	if (!strchr("rwa", *mode)) {
+	if (!*mode || !strchr("rwa", *mode)) {
 		errno = EINVAL;
 		return 0;
 	}

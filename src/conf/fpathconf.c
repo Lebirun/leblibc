@@ -1,8 +1,10 @@
 #include <unistd.h>
 #include <limits.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/statvfs.h>
 
-long fpathconf(int fd, int name)
+hidden long __pathconf_value(int name)
 {
 	static const short values[] = {
 		[_PC_LINK_MAX] = _POSIX_LINK_MAX,
@@ -27,9 +29,25 @@ long fpathconf(int fd, int name)
 		[_PC_SYMLINK_MAX] = -1,
 		[_PC_2_SYMLINKS] = 1
 	};
-	if (name >= sizeof(values)/sizeof(values[0])) {
+	if ((unsigned int)name >= sizeof(values)/sizeof(values[0])) {
 		errno = EINVAL;
 		return -1;
 	}
 	return values[name];
+}
+
+long fpathconf(int fd, int name)
+{
+	struct statvfs fs;
+	long value;
+	int saved_errno;
+
+	value = __pathconf_value(name);
+	if (fcntl(fd, F_GETFD) < 0) return -1;
+	if (name == _PC_NAME_MAX) {
+		saved_errno = errno;
+		if (fstatvfs(fd, &fs) == 0 && fs.f_namemax) return fs.f_namemax;
+		errno = saved_errno;
+	}
+	return value;
 }

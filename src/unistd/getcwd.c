@@ -10,6 +10,7 @@ char *getcwd(char *buf, size_t size)
 	char *result;
 	size_t length;
 	int allocated = !buf;
+	int grow = !buf && !size;
 	long ret;
 
 	if (!size) {
@@ -29,7 +30,7 @@ char *getcwd(char *buf, size_t size)
 		if (ret >= 0) break;
 		if (!allocated) return NULL;
 		free(buf);
-		if (errno != ERANGE || size > SIZE_MAX/2) return NULL;
+		if (!grow || errno != ERANGE || size > SIZE_MAX/2) return NULL;
 		size *= 2;
 	}
 
@@ -41,8 +42,6 @@ char *getcwd(char *buf, size_t size)
 	if (!allocated) return buf;
 	length = strlen(buf) + 1;
 	if (length == size) return buf;
-	result = malloc(length);
-	if (result) memcpy(result, buf, length);
-	free(buf);
-	return result;
+	result = realloc(buf, length);
+	return result ? result : buf;
 }

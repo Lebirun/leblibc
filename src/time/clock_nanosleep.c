@@ -7,18 +7,26 @@
 
 int __clock_nanosleep(clockid_t clk, int flags, const struct timespec *req, struct timespec *rem)
 {
-	if (clk == CLOCK_THREAD_CPUTIME_ID) return EINVAL;
 #ifdef SYS_clock_nanosleep_time64
-	time_t s = req->tv_sec;
-	long ns = req->tv_nsec;
+	time_t s;
+	long ns, ts32[2];
+	long long extra;
 	int r = -ENOSYS;
+#endif
+
+	if (clk == CLOCK_THREAD_CPUTIME_ID) return EINVAL;
+	if (!req) return EFAULT;
+#ifdef SYS_clock_nanosleep_time64
+	s = req->tv_sec;
+	ns = req->tv_nsec;
 	if (SYS_clock_nanosleep == SYS_clock_nanosleep_time64 || !IS32BIT(s))
 		r = __syscall_cp(SYS_clock_nanosleep_time64, clk, flags,
 			((long long[]){s, ns}), rem);
 	if (SYS_clock_nanosleep == SYS_clock_nanosleep_time64 || r!=-ENOSYS)
 		return -r;
-	long long extra = s - CLAMP(s);
-	long ts32[2] = { CLAMP(s), ns };
+	extra = s - CLAMP(s);
+	ts32[0] = CLAMP(s);
+	ts32[1] = ns;
 	if (clk == CLOCK_REALTIME && !flags)
 		r = __syscall_cp(SYS_nanosleep, &ts32, &ts32);
 	else

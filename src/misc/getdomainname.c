@@ -7,7 +7,8 @@
 int getdomainname(char *name, size_t len)
 {
 	struct utsname temp;
-	uname(&temp);
+
+	if (uname(&temp) < 0) return -1;
 	if (!len || strlen(temp.domainname) >= len) {
 		errno = EINVAL;
 		return -1;

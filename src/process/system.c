@@ -18,7 +18,7 @@ int system(const char *cmd)
 
 	pthread_testcancel();
 
-	if (!cmd) return 1;
+	if (!cmd) return access("/bin/sh", X_OK) == 0;
 
 	sigaction(SIGINT, &sa, &oldint);
 	sigaction(SIGQUIT, &sa, &oldquit);
@@ -41,6 +41,8 @@ int system(const char *cmd)
 	sigaction(SIGQUIT, &oldquit, NULL);
 	sigprocmask(SIG_SETMASK, &old, NULL);
 
+	if (ret == ENOENT || ret == ENOTDIR || ret == EACCES || ret == ENOEXEC)
+		return 127 << 8;
 	if (ret) errno = ret;
 	return status;
 }

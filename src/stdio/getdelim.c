@@ -3,12 +3,13 @@
 #include <stdlib.h>
 #include <inttypes.h>
 #include <errno.h>
+#include <limits.h>
 
 ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restrict f)
 {
 	char *tmp;
 	unsigned char *z;
-	size_t k, m;
+	size_t k, m, needed;
 	size_t i=0;
 	int c;
 
@@ -33,25 +34,20 @@ ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restric
 			z = 0;
 			k = 0;
 		}
-		if (k && i+k >= *n) {
-			m = i+k+2;
-			if (!*n && k <= 2) m = 3;
-			else if (!z && m < SIZE_MAX/4) m += m/2;
+		if (k > SSIZE_MAX - i || (!k && i == SSIZE_MAX)) {
+			errno = EOVERFLOW;
+			goto fail;
+		}
+		needed = i + (k ? k : 1) + 1;
+		if (needed > *n) {
+			m = needed;
+			if (!z && m < SIZE_MAX / 4) m += m / 2;
 			tmp = realloc(*s, m);
-			if (!tmp && m > i+k+2) {
-				m = i+k+2;
+			if (!tmp && m != needed) {
+				m = needed;
 				tmp = realloc(*s, m);
 			}
-			if (!tmp) {
-				k = *n-i;
-				if (k) memcpy(*s+i, f->rpos, k);
-				f->rpos += k;
-				f->mode |= f->mode-1;
-				f->flags |= F_ERR;
-				FUNLOCK(f);
-				errno = ENOMEM;
-				return -1;
-			}
+			if (!tmp) goto fail;
 			*s = tmp;
 			*n = m;
 		}
@@ -61,6 +57,7 @@ ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restric
 			i += k;
 		}
 		if (z) break;
+		if (k) continue;
 		if ((c = getc_unlocked(f)) == EOF) {
 			if (!i || !feof(f)) {
 				FUNLOCK(f);
@@ -69,17 +66,20 @@ ssize_t getdelim(char **restrict s, size_t *restrict n, int delim, FILE *restric
 			break;
 		}
 
-		if (i+1 >= *n) *--f->rpos = c;
-		else {
-			(*s)[i++] = c;
-			if (c == delim) break;
-		}
+		(*s)[i++] = c;
+		if (c == delim) break;
 	}
 	(*s)[i] = 0;
 
 	FUNLOCK(f);
 
 	return i;
+
+fail:
+	if (i < *n) (*s)[i] = 0;
+	f->flags |= F_ERR;
+	FUNLOCK(f);
+	return -1;
 }
 
 weak_alias(getdelim, __getdelim);

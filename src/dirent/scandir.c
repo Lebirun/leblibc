@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <errno.h>
 #include <stddef.h>
+#include <limits.h>
 
 int scandir(const char *path, struct dirent ***res,
 	int (*sel)(const struct dirent *),
@@ -13,14 +14,18 @@ int scandir(const char *path, struct dirent ***res,
 	struct dirent *de, **names=0, **tmp;
 	size_t cnt=0, len=0;
 	int old_errno = errno;
+	int read_error;
 
 	if (!d) return -1;
 
 	while ((errno=0), (de = readdir(d))) {
 		if (sel && !sel(de)) continue;
+		if (cnt >= INT_MAX || (cnt >= len && len > (SIZE_MAX / sizeof *names - 1) / 2)) {
+			errno = EOVERFLOW;
+			break;
+		}
 		if (cnt >= len) {
 			len = 2*len+1;
-			if (len > SIZE_MAX/sizeof *names) break;
 			tmp = realloc(names, len * sizeof *names);
 			if (!tmp) break;
 			names = tmp;
@@ -30,11 +35,13 @@ int scandir(const char *path, struct dirent ***res,
 		memcpy(names[cnt++], de, de->d_reclen);
 	}
 
-	closedir(d);
+	read_error = errno;
+	if (closedir(d) < 0 && !read_error) read_error = errno;
 
-	if (errno) {
+	if (read_error) {
 		if (names) while (cnt-->0) free(names[cnt]);
 		free(names);
+		errno = read_error;
 		return -1;
 	}
 	errno = old_errno;

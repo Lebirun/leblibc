@@ -4,6 +4,7 @@
 
 off_t __ftello_unlocked(FILE *f)
 {
+	off_t adjustment = 0;
 	off_t pos = f->seek(f, 0,
 		(f->flags & F_APP) && f->wpos != f->wbase
 		? SEEK_END : SEEK_CUR);
@@ -11,9 +12,13 @@ off_t __ftello_unlocked(FILE *f)
 
 	
 	if (f->rend)
-		pos += f->rpos - f->rend;
+		adjustment = f->rpos - f->rend;
 	else if (f->wbase)
-		pos += f->wpos - f->wbase;
+		adjustment = f->wpos - f->wbase;
+	if (__builtin_add_overflow(pos, adjustment, &pos)) {
+		errno = EOVERFLOW;
+		return -1;
+	}
 	return pos;
 }
 

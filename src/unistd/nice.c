@@ -7,10 +7,16 @@
 int nice(int inc)
 {
 	int prio = inc;
-	
-	
-	if (inc > -2*NZERO && inc < 2*NZERO)
-		prio += getpriority(PRIO_PROCESS, 0);
+	int saved_errno = errno;
+	int current;
+
+	if (inc > -2*NZERO && inc < 2*NZERO) {
+		errno = 0;
+		current = getpriority(PRIO_PROCESS, 0);
+		if (current == -1 && errno) return -1;
+		prio += current;
+	}
+	errno = saved_errno;
 	if (prio > NZERO-1) prio = NZERO-1;
 	if (prio < -NZERO) prio = -NZERO;
 	if (setpriority(PRIO_PROCESS, 0, prio)) {

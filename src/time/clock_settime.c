@@ -7,9 +7,13 @@
 int clock_settime(clockid_t clk, const struct timespec *ts)
 {
 #ifdef SYS_clock_settime64
-	time_t s = ts->tv_sec;
-	long ns = ts->tv_nsec;
+	time_t s;
+	long ns;
 	int r = -ENOSYS;
+
+	if (!ts) return __syscall_ret(-EFAULT);
+	s = ts->tv_sec;
+	ns = ts->tv_nsec;
 	if (SYS_clock_settime == SYS_clock_settime64 || !IS32BIT(s))
 		r = __syscall(SYS_clock_settime64, clk,
 			((long long[]){s, ns}));

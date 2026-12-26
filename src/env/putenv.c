@@ -13,6 +13,7 @@ int __putenv(char *s, size_t i, char *r)
 
 	if (__environ && __environ[i]) {
 		tmp = __environ[i];
+		if (tmp == s) return 0;
 		__environ[i] = s;
 		__env_rm_add(tmp, r);
 		return 0;

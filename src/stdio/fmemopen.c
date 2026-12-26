@@ -61,9 +61,18 @@ static size_t mwrite(FILE *f, const unsigned char *buf, size_t len)
 		f->wpos = f->wbase;
 		if (mwrite(f, f->wpos, len2) < len2) return 0;
 	}
+	if (!len) return 0;
 	if (c->mode == 'a') c->pos = c->len;
 	rem = c->size - c->pos;
-	if (len > rem) len = rem;
+	if (len > rem) {
+		len = rem;
+		f->flags |= F_ERR;
+		f->wpos = f->wbase = f->wend = 0;
+		errno = ENOSPC;
+	}
+	if (!len) return 0;
+	if (c->pos > c->len)
+		memset(c->buf + c->len, 0, c->pos - c->len);
 	memcpy(c->buf+c->pos, buf, len);
 	c->pos += len;
 	if (c->pos > c->len) {
@@ -84,7 +93,7 @@ FILE *fmemopen(void *restrict buf, size_t size, const char *restrict mode)
 	struct mem_FILE *f;
 	int plus = !!strchr(mode, '+');
 	
-	if (!strchr("rwa", *mode)) {
+	if (!*mode || !strchr("rwa", *mode)) {
 		errno = EINVAL;
 		return 0;
 	}
@@ -114,7 +123,7 @@ FILE *fmemopen(void *restrict buf, size_t size, const char *restrict mode)
 	if (!plus) f->f.flags = (*mode == 'r') ? F_NOWR : F_NORD;
 	if (*mode == 'r') f->c.len = size;
 	else if (*mode == 'a') f->c.len = f->c.pos = strnlen(buf, size);
-	else if (plus) *f->c.buf = 0;
+	else if (size) *f->c.buf = 0;
 
 	f->f.read = mread;
 	f->f.write = mwrite;

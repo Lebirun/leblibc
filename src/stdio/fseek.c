@@ -10,7 +10,11 @@ int __fseeko_unlocked(FILE *f, off_t off, int whence)
 	}
 
 	
-	if (whence == SEEK_CUR && f->rend) off -= f->rend - f->rpos;
+	if (whence == SEEK_CUR && f->rend &&
+	    __builtin_sub_overflow(off, f->rend - f->rpos, &off)) {
+		errno = EOVERFLOW;
+		return -1;
+	}
 
 	
 	if (f->wpos != f->wbase) {
