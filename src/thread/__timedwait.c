@@ -37,6 +37,17 @@ int __timedwait_cp(volatile int *addr, int val,
 
 	if (priv) priv = FUTEX_PRIVATE;
 
+#if defined(__x86_64__)
+	if (at && (clk == CLOCK_REALTIME || clk == CLOCK_MONOTONIC)) {
+		if (at->tv_nsec >= 1000000000UL) return EINVAL;
+		if (at->tv_sec < 0) return ETIMEDOUT;
+		r = -__syscall_cp(SYS_futex, addr, FUTEX_WAIT_BITSET | priv |
+			(clk == CLOCK_REALTIME ? FUTEX_CLOCK_REALTIME : 0),
+			val, at, 0, 0xffffffffU);
+		if (r != ENOSYS) goto done;
+	}
+#endif
+
 	if (at) {
 		if (at->tv_nsec >= 1000000000UL) return EINVAL;
 		if (__clock_gettime(clk, &to)) return EINVAL;
@@ -50,6 +61,9 @@ int __timedwait_cp(volatile int *addr, int val,
 	}
 
 	r = -__futex4_cp(addr, FUTEX_WAIT|priv, val, top);
+#if defined(__x86_64__)
+done:
+#endif
 	if (r != EINTR && r != ETIMEDOUT && r != ECANCELED) r = 0;
 	
 	if (r == EINTR && !__eintr_valid_flag) r = 0;

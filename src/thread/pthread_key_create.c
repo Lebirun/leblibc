@@ -162,12 +162,12 @@ int __pthread_key_create(pthread_key_t *k, void (*dtor)(void *))
 
 	__pthread_rwlock_wrlock(&key_lock);
 	if (!keys_capacity) {
-		keys_capacity = 1;
-		keys = calloc(keys_capacity, sizeof(*keys));
+		keys = calloc(1, sizeof(*keys));
 		if (!keys) {
 			__pthread_rwlock_unlock(&key_lock);
 			return EAGAIN;
 		}
+		keys_capacity = 1;
 	}
 	start = next_key < keys_capacity ? next_key : 0;
 	for (index = start; index < keys_capacity; index++) {

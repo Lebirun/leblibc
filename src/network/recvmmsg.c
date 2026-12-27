@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <time.h>
 #include <poll.h>
+#include <fcntl.h>
 #include "syscall.h"
 
 static int recv_batch(int fd, struct mmsghdr *messages, unsigned int count,
@@ -15,8 +16,14 @@ static int recv_batch(int fd, struct mmsghdr *messages, unsigned int count,
 	unsigned int received, receive_flags;
 	ssize_t result;
 	int timed;
+	int status;
 
 	timed = timeout && !(flags & MSG_DONTWAIT);
+	if (timed) {
+		status = fcntl(fd, F_GETFL);
+		if (status < 0) return -1;
+		timed = !(status & O_NONBLOCK);
+	}
 	if (timed) {
 		if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) return -1;
 		if (__builtin_add_overflow(now.tv_sec, timeout->tv_sec, &deadline.tv_sec))

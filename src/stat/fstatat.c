@@ -78,7 +78,7 @@ static int fstatat_kstat(int fd, const char *restrict path, struct stat *restric
 	int ret;
 	struct kstat kst;
 
-	if (flag==AT_EMPTY_PATH && fd>=0 && !*path) {
+	if (flag==AT_EMPTY_PATH && fd>=0 && (!path || !*path)) {
 		ret = __syscall(SYS_fstat, fd, &kst);
 		if (ret==-EBADF && __syscall(SYS_fcntl, fd, F_GETFD)>=0) {
 			ret = __syscall(SYS_fstatat, fd, path, &kst, flag);

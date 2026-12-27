@@ -1,4 +1,5 @@
 #include "stdio_impl.h"
+#include <errno.h>
 
 static FILE *volatile dummy = 0;
 weak_alias(dummy, __stdout_used);
@@ -6,6 +7,8 @@ weak_alias(dummy, __stderr_used);
 
 int fflush(FILE *f)
 {
+	int error;
+
 	if (!f) {
 		int r = 0;
 		if (__stdout_used) r |= fflush(__stdout_used);
@@ -33,7 +36,15 @@ int fflush(FILE *f)
 	}
 
 	
-	if (f->rpos != f->rend) f->seek(f, f->rpos-f->rend, SEEK_CUR);
+	if (f->rpos != f->rend) {
+		error = errno;
+		if (f->seek(f, f->rpos-f->rend, SEEK_CUR) < 0) {
+			FUNLOCK(f);
+			if (errno != ESPIPE && errno != ENOTSUP) return EOF;
+			errno = error;
+			return 0;
+		}
+	}
 
 	
 	f->wpos = f->wbase = f->wend = 0;

@@ -47,10 +47,15 @@ FILE *freopen(const char *restrict filename, const char *restrict mode, FILE *re
 	} else {
 		f2 = fopen(filename, mode);
 		if (!f2) goto fail;
-		if (f2->fd == f->fd) f2->fd = -1; 
+		if (f->fd < 0) {
+			f->close(f);
+			f->fd = f2->fd;
+			f2->fd = -1;
+		} else if (f2->fd == f->fd) f2->fd = -1;
 		else if (__dup3(f2->fd, f->fd, fl&O_CLOEXEC)<0) goto fail2;
 
 		f->flags = (f->flags & F_PERM) | f2->flags;
+		f->lbf = f2->lbf;
 		f->read = f2->read;
 		f->write = f2->write;
 		f->seek = f2->seek;
@@ -59,6 +64,8 @@ FILE *freopen(const char *restrict filename, const char *restrict mode, FILE *re
 		fclose(f2);
 	}
 
+	f->wpos = f->wbase = f->wend = 0;
+	f->rpos = f->rend = 0;
 	f->mode = 0;
 	f->locale = 0;
 	FUNLOCK(f);

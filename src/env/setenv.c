@@ -2,27 +2,37 @@
 #include <string.h>
 #include <errno.h>
 #include <unistd.h>
+#include <stdint.h>
 
-void __env_rm_add(char *old, char *new)
+int __env_rm_add(char *old, char *new)
 {
 	static char **env_alloced;
 	static size_t env_alloced_n;
-	size_t i;
+	size_t i, empty;
 	char **t;
 
-	for (i=0; i < env_alloced_n; i++)
-		if (env_alloced[i] == old) {
+	empty = env_alloced_n;
+	for (i=0; i < env_alloced_n; i++) {
+		if (old && env_alloced[i] == old) {
 			env_alloced[i] = new;
 			free(old);
-			return;
-		} else if (!env_alloced[i] && new) {
-			env_alloced[i] = new;
-			new = 0;
+			return 0;
 		}
-	if (!new) return;
+		if (!env_alloced[i] && empty == env_alloced_n) empty = i;
+	}
+	if (!new) return 0;
+	if (empty < env_alloced_n) {
+		env_alloced[empty] = new;
+		return 0;
+	}
+	if (env_alloced_n == SIZE_MAX / sizeof *t) {
+		errno = ENOMEM;
+		return -1;
+	}
 	t = realloc(env_alloced, sizeof *t * (env_alloced_n+1));
-	if (!t) return;
+	if (!t) return -1;
 	(env_alloced = t)[env_alloced_n++] = new;
+	return 0;
 }
 
 int setenv(const char *var, const char *value, int overwrite)

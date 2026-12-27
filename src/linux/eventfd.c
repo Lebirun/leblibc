@@ -14,10 +14,20 @@ int eventfd(unsigned int count, int flags)
 
 int eventfd_read(int fd, eventfd_t *value)
 {
-	return (sizeof(*value) == read(fd, value, sizeof(*value))) ? 0 : -1;
+	ssize_t result;
+
+	result = read(fd, value, sizeof(*value));
+	if (result == sizeof(*value)) return 0;
+	if (result >= 0) errno = EIO;
+	return -1;
 }
 
 int eventfd_write(int fd, eventfd_t value)
 {
-	return (sizeof(value) == write(fd, &value, sizeof(value))) ? 0 : -1;
+	ssize_t result;
+
+	result = write(fd, &value, sizeof(value));
+	if (result == sizeof(value)) return 0;
+	if (result >= 0) errno = EIO;
+	return -1;
 }

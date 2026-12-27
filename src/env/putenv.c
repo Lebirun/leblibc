@@ -2,7 +2,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static void dummy(char *old, char *new) {}
+static int dummy(char *old, char *new) { return 0; }
 weak_alias(dummy, __env_rm_add);
 
 int __putenv(char *s, size_t i, char *r)
@@ -14,9 +14,16 @@ int __putenv(char *s, size_t i, char *r)
 	if (__environ && __environ[i]) {
 		tmp = __environ[i];
 		if (tmp == s) return 0;
+		if (__env_rm_add(tmp, r) < 0) {
+			free(r);
+			return -1;
+		}
 		__environ[i] = s;
-		__env_rm_add(tmp, r);
 		return 0;
+	}
+	if (r && __env_rm_add(0, r) < 0) {
+		free(r);
+		return -1;
 	}
 	if (__environ == oldenv) {
 		newenv = realloc(oldenv, sizeof *newenv * (i+2));
@@ -30,10 +37,9 @@ int __putenv(char *s, size_t i, char *r)
 	newenv[i] = s;
 	newenv[i+1] = 0;
 	__environ = oldenv = newenv;
-	if (r) __env_rm_add(0, r);
 	return 0;
 oom:
-	free(r);
+	if (r) __env_rm_add(r, 0);
 	return -1;
 }
 

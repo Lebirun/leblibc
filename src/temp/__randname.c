@@ -4,12 +4,14 @@
 
 char *__randname(char *template)
 {
+	static unsigned long sequence;
 	int i;
-	struct timespec ts;
+	struct timespec ts = {0};
 	unsigned long r;
 
 	__clock_gettime(CLOCK_REALTIME, &ts);
-	r = ts.tv_sec + ts.tv_nsec + __pthread_self()->tid * 65537UL;
+	r = (unsigned long)ts.tv_sec + ts.tv_nsec + __pthread_self()->tid * 65537UL;
+	r += __atomic_fetch_add(&sequence, 1, __ATOMIC_RELAXED);
 	for (i=0; i<6; i++, r>>=5)
 		template[i] = 'A'+(r&15)+(r&16)*2;
 

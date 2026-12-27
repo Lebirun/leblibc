@@ -2,6 +2,8 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <limits.h>
+#include <stddef.h>
+#include <string.h>
 #include "__dirent.h"
 #include "syscall.h"
 #include "lock.h"
@@ -12,6 +14,8 @@ struct dirent *__readdir_unlocked(DIR *dir)
 	char *resized;
 	int len;
 	size_t capacity;
+	size_t remaining;
+	size_t header;
 	
 	if (dir->buf_pos >= dir->buf_end) {
 		if (!dir->buf) {
@@ -24,7 +28,7 @@ struct dirent *__readdir_unlocked(DIR *dir)
 			                dir->buf_capacity);
 			if (len != -EINVAL) break;
 			if (dir->buf_capacity == USHRT_MAX) {
-				errno = EOVERFLOW;
+				errno = EINVAL;
 				return 0;
 			}
 			capacity = dir->buf_capacity * 2;
@@ -41,7 +45,16 @@ struct dirent *__readdir_unlocked(DIR *dir)
 		dir->buf_end = len;
 		dir->buf_pos = 0;
 	}
+	remaining = dir->buf_end - dir->buf_pos;
+	header = offsetof(struct dirent, d_name);
 	de = (void *)(dir->buf + dir->buf_pos);
+	if (remaining <= header || de->d_reclen <= header ||
+	    de->d_reclen > remaining ||
+	    !memchr(de->d_name, 0, de->d_reclen - header)) {
+		dir->buf_pos = dir->buf_end;
+		errno = EIO;
+		return 0;
+	}
 	dir->buf_pos += de->d_reclen;
 	dir->tell = de->d_off;
 	return de;

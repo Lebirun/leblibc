@@ -57,6 +57,9 @@ static void *volatile vdso_func = (void *)cgt_init;
 int __clock_gettime(clockid_t clk, struct timespec *ts)
 {
 	int r;
+#ifdef SYS_clock_gettime64
+	long ts32[2];
+#endif
 
 #ifdef VDSO_CGT_SYM
 	int (*f)(clockid_t, struct timespec *) =
@@ -75,12 +78,11 @@ int __clock_gettime(clockid_t clk, struct timespec *ts)
 		r = __syscall(SYS_clock_gettime64, clk, ts);
 	if (SYS_clock_gettime == SYS_clock_gettime64 || r!=-ENOSYS)
 		return __syscall_ret(r);
-	long ts32[2];
 	r = __syscall(SYS_clock_gettime, clk, ts32);
 #ifdef SYS_gettimeofday
 	if (r==-ENOSYS && clk==CLOCK_REALTIME) {
 		r = __syscall(SYS_gettimeofday, ts32, 0);
-		ts32[1] *= 1000;
+		if (!r) ts32[1] *= 1000;
 	}
 #endif
 	if (!r) {
@@ -94,7 +96,8 @@ int __clock_gettime(clockid_t clk, struct timespec *ts)
 #ifdef SYS_gettimeofday
 	if (r == -ENOSYS) {
 		if (clk == CLOCK_REALTIME) {
-			__syscall(SYS_gettimeofday, ts, 0);
+			r = __syscall(SYS_gettimeofday, ts, 0);
+			if (r) return __syscall_ret(r);
 			ts->tv_nsec = (int)ts->tv_nsec * 1000;
 			return 0;
 		}

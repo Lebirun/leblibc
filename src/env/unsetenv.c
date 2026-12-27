@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <unistd.h>
 
-static void dummy(char *old, char *new) {}
+static int dummy(char *old, char *new) { return 0; }
 weak_alias(dummy, __env_rm_add);
 
 int unsetenv(const char *name)

@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <sys/sysinfo.h>
 #include <sys/auxv.h>
+#include <stdio.h>
 #include "syscall.h"
 #include "libc.h"
 
@@ -25,14 +26,46 @@
 
 #define RLIM(x) (-32768|(RLIMIT_ ## x))
 
-static long get_processor_count(void)
+static long get_processor_count(int name)
 {
 	unsigned char set[128] = {1};
-	int i, count;
+	FILE *stream;
+	unsigned long first, last, count;
+	int i, separator, saved_errno;
 
+	saved_errno = errno;
+	stream = fopen(name == _SC_NPROCESSORS_CONF ?
+		"/sys/devices/system/cpu/possible" :
+		"/sys/devices/system/cpu/online", "re");
+	count = 0;
+	if (stream) {
+		do {
+			if (fscanf(stream, "%lu", &first) != 1) {
+				count = 0;
+				break;
+			}
+			last = first;
+			separator = fgetc(stream);
+			if (separator == '-') {
+				if (fscanf(stream, "%lu", &last) != 1 || last < first) {
+					count = 0;
+					break;
+				}
+				separator = fgetc(stream);
+			}
+			if (last - first >= LONG_MAX - count) {
+				count = LONG_MAX;
+				break;
+			}
+			count += last - first + 1;
+		} while (separator == ',');
+		fclose(stream);
+	}
+	errno = saved_errno;
+	if (count) return count;
 	__syscall(SYS_sched_getaffinity, 0, sizeof set, set);
-	for (i=count=0; i<sizeof set; i++)
-		for (; set[i]; set[i]&=set[i]-1, count++);
+	for (i = 0; i < sizeof set; i++)
+		for (; set[i]; set[i] &= set[i]-1) count++;
 	return count;
 }
 
@@ -41,7 +74,7 @@ static long get_page_count(int name)
 	unsigned long long memory;
 	struct sysinfo info;
 
-	__lsysinfo(&info);
+	if (__lsysinfo(&info) < 0) return -1;
 	if (!info.mem_unit) info.mem_unit = 1;
 	if (name==_SC_PHYS_PAGES) memory = info.totalram;
 	else memory = info.freeram + info.bufferram;
@@ -240,7 +273,7 @@ long sysconf(int name)
 		return DELAYTIMER_MAX;
 	case JT_NPROCESSORS_CONF & 255:
 	case JT_NPROCESSORS_ONLN & 255:
-		return get_processor_count();
+		return get_processor_count(name);
 	case JT_PHYS_PAGES & 255:
 	case JT_AVPHYS_PAGES & 255:
 		return get_page_count(name);

@@ -41,6 +41,7 @@ static int child(void *args_vp)
 	const posix_spawn_file_actions_t *fa = args->fa;
 	const posix_spawnattr_t *restrict attr = args->attr;
 	sigset_t hset;
+	struct sched_param param;
 
 	close(args->p[0]);
 
@@ -72,10 +73,20 @@ static int child(void *args_vp)
 		if ((ret=__syscall(SYS_setpgid, 0, attr->__pgrp)))
 			goto fail;
 
+	if (attr->__flags & POSIX_SPAWN_SETSCHEDULER) {
+		param.sched_priority = attr->__prio;
+		ret = __syscall(SYS_sched_setscheduler, 0, attr->__pol, &param);
+		if (ret < 0) goto fail;
+	} else if (attr->__flags & POSIX_SPAWN_SETSCHEDPARAM) {
+		param.sched_priority = attr->__prio;
+		ret = __syscall(SYS_sched_setparam, 0, &param);
+		if (ret < 0) goto fail;
+	}
+
 	
 	if (attr->__flags & POSIX_SPAWN_RESETIDS)
-		if ((ret=__syscall(SYS_setgid, __syscall(SYS_getgid))) ||
-		    (ret=__syscall(SYS_setuid, __syscall(SYS_getuid))) )
+		if ((ret=__syscall(SYS_setresgid, -1, __syscall(SYS_getgid), -1)) ||
+		    (ret=__syscall(SYS_setresuid, -1, __syscall(SYS_getuid), -1)))
 			goto fail;
 
 	if (fa && fa->__actions) {
@@ -120,10 +131,7 @@ static int child(void *args_vp)
 				}
 				break;
 			case FDOP_CHDIR:
-				fd = __sys_open(op->path, O_RDONLY | O_DIRECTORY, 0);
-				if ((ret = fd) < 0) goto fail;
-				ret = __syscall(SYS_fchdir, fd);
-				__syscall(SYS_close, fd);
+				ret = __syscall(SYS_chdir, op->path);
 				if (ret < 0) goto fail;
 				break;
 			case FDOP_FCHDIR:

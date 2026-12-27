@@ -4,19 +4,23 @@
 #include <syscall.h>
 #include <sys/sysmacros.h>
 #include <errno.h>
+#include <fcntl.h>
 
 int statx(int dirfd, const char *restrict path, int flags, unsigned mask, struct statx *restrict stx)
 {
-	int ret = __syscall(SYS_statx, dirfd, path, flags, mask, stx);
-
-#ifndef SYS_fstatat
-	return __syscall_ret(ret);
+	int ret;
+#ifdef SYS_fstatat
+	struct stat st;
 #endif
 
+	ret = __syscall(SYS_statx, dirfd, path, flags, mask, stx);
+#ifndef SYS_fstatat
+	return __syscall_ret(ret);
+#else
 	if (ret != -ENOSYS) return __syscall_ret(ret);
-
-	struct stat st;
-	ret = fstatat(dirfd, path, &st, flags);
+	if ((flags & AT_STATX_SYNC_TYPE) == AT_STATX_SYNC_TYPE || (mask & 0x80000000u))
+		return __syscall_ret(-EINVAL);
+	ret = fstatat(dirfd, path, &st, flags & ~AT_STATX_SYNC_TYPE);
 	if (ret) return ret;
 
 	*stx = (struct statx){0};
@@ -41,4 +45,5 @@ int statx(int dirfd, const char *restrict path, int flags, unsigned mask, struct
 	stx->stx_mask = STATX_BASIC_STATS;
 
 	return 0;
+#endif
 }

@@ -15,14 +15,12 @@ FILE *popen(const char *cmd, const char *mode)
 	FILE *f;
 	posix_spawn_file_actions_t fa;
 
-	if (*mode == 'r') {
-		op = 0;
-	} else if (*mode == 'w') {
-		op = 1;
-	} else {
+	if ((*mode != 'r' && *mode != 'w') ||
+	    (mode[1] && (mode[1] != 'e' || mode[2]))) {
 		errno = EINVAL;
 		return 0;
 	}
+	op = *mode == 'w';
 	
 	if (pipe2(p, O_CLOEXEC)) return NULL;
 	f = fdopen(p[op], mode);

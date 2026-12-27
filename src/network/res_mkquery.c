@@ -15,7 +15,7 @@ int __res_mkquery(int op, const char *dname, int class, int type,
 	if (l && dname[l-1]=='.') l--;
 	if (l && dname[l-1]=='.') return -1;
 	n = 17+l+!!l;
-	if (l>253 || buflen<n || op>15u || class>255u || type>255u)
+	if (l>253 || buflen<n || op>15u || class>65535u || type>65535u)
 		return -1;
 
 	
@@ -29,11 +29,13 @@ int __res_mkquery(int op, const char *dname, int class, int type,
 		if (j-i-1u > 62u) return -1;
 		q[i-1] = j-i;
 	}
+	q[i] = type >> 8;
 	q[i+1] = type;
+	q[i+2] = class >> 8;
 	q[i+3] = class;
 
 	
-	clock_gettime(CLOCK_REALTIME, &ts);
+	if (clock_gettime(CLOCK_REALTIME, &ts) < 0) return -1;
 	id = ts.tv_nsec + ts.tv_nsec/65536UL & 0xffff;
 	q[0] = id/256;
 	q[1] = id;

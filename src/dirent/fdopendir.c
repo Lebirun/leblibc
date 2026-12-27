@@ -3,12 +3,14 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "__dirent.h"
 
 DIR *fdopendir(int fd)
 {
 	DIR *dir;
 	struct stat st;
+	off_t position;
 	int flags;
 
 	if (fstat(fd, &st) < 0) {
@@ -24,6 +26,8 @@ DIR *fdopendir(int fd)
 		errno = ENOTDIR;
 		return 0;
 	}
+	position = lseek(fd, 0, SEEK_CUR);
+	if (position < 0) return 0;
 	if (!(dir = calloc(1, sizeof *dir))) {
 		return 0;
 	}
@@ -32,6 +36,7 @@ DIR *fdopendir(int fd)
 		free(dir);
 		return 0;
 	}
+	dir->tell = position;
 	dir->fd = fd;
 	return dir;
 }
