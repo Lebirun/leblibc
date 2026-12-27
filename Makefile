@@ -46,6 +46,13 @@ AR      = $(CROSS_COMPILE)ar
 RANLIB  = $(CROSS_COMPILE)ranlib
 INSTALL = $(srcdir)/tools/install.sh
 
+V ?= 1
+ifeq ($(V),0)
+  Q = @
+  MSG_AS = @printf '  AS      %s\n' '$@';
+  MSG_AR = @printf '  AR      %s\n' '$@';
+endif
+
 ARCH_INCLUDES = $(wildcard $(srcdir)/arch/$(ARCH)/bits/*.h)
 GENERIC_INCLUDES = $(wildcard $(srcdir)/arch/generic/bits/*.h)
 INCLUDES = $(wildcard $(srcdir)/include/*.h $(srcdir)/include/*/*.h)
@@ -130,39 +137,39 @@ else
 endif
 
 obj/%.o: $(srcdir)/%.s
-	$(AS_CMD)
+	$(MSG_AS)$(AS_CMD)
 
 obj/%.o: $(srcdir)/%.S
-	$(CC_CMD)
+	$(MSG_AS)$(CC_CMD)
 
 obj/%.o: $(srcdir)/%.c $(GENH) $(IMPH)
-	$(CC_CMD)
+	$(Q)$(CC_CMD)
 
 obj/%.lo: $(srcdir)/%.s
-	$(AS_CMD)
+	$(MSG_AS)$(AS_CMD)
 
 obj/%.lo: $(srcdir)/%.S
-	$(CC_CMD)
+	$(MSG_AS)$(CC_CMD)
 
 obj/%.lo: $(srcdir)/%.c $(GENH) $(IMPH)
-	$(CC_CMD)
+	$(Q)$(CC_CMD)
 obj/src/leb_syscalls.o: ../src/leb_syscalls.c $(GENH) $(IMPH)
-	$(CC) $(CFLAGS_ALL) -c -o $@ $<
+	$(Q)$(CC) $(CFLAGS_ALL) -c -o $@ $<
 
 obj/src/leb_syscalls.lo: ../src/leb_syscalls.c $(GENH) $(IMPH)
-	$(CC) $(CFLAGS_ALL) -fPIC -c -o $@ $<
+	$(Q)$(CC) $(CFLAGS_ALL) -fPIC -c -o $@ $<
 lib/libc.so: $(LOBJS) $(LDSO_OBJS)
-	$(CC) $(CFLAGS_ALL) $(LDFLAGS_ALL) -nostdlib -Wl,-shared \
+	$(Q)$(CC) $(CFLAGS_ALL) $(LDFLAGS_ALL) -nostdlib -Wl,-shared \
 	-Wl,-e,_dlstart -o $@ $(LOBJS) $(LDSO_OBJS) $(LIBCC)
 
 lib/libc.a: $(AOBJS)
-	rm -f $@
-	$(AR) rc $@ $(AOBJS)
-	$(RANLIB) $@
+	$(Q)rm -f $@
+	$(MSG_AR)$(AR) rc $@ $(AOBJS)
+	$(Q)$(RANLIB) $@
 
 $(EMPTY_LIBS):
-	rm -f $@
-	$(AR) rc $@
+	$(Q)rm -f $@
+	$(MSG_AR)$(AR) rc $@
 
 lib/%.o: obj/crt/$(ARCH)/%.o
 	cp $< $@
