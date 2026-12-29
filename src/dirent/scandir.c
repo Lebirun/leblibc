@@ -10,10 +10,10 @@ int scandir(const char *path, struct dirent ***res,
 	int (*sel)(const struct dirent *),
 	int (*cmp)(const struct dirent **, const struct dirent **))
 {
+	int old_errno = errno;
 	DIR *d = opendir(path);
 	struct dirent *de, **names=0, **tmp;
 	size_t cnt=0, len=0;
-	int old_errno = errno;
 	int read_error;
 
 	if (!d) return -1;
@@ -44,9 +44,8 @@ int scandir(const char *path, struct dirent ***res,
 		errno = read_error;
 		return -1;
 	}
-	errno = old_errno;
-
 	if (cmp) qsort(names, cnt, sizeof *names, (int (*)(const void *, const void *))cmp);
+	errno = old_errno;
 	*res = names;
 	return cnt;
 }

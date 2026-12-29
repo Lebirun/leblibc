@@ -193,6 +193,7 @@ extern hidden volatile int __abort_lock[1];
 
 extern hidden size_t __default_stacksize;
 extern hidden size_t __default_guardsize;
+extern hidden int __default_detach;
 
 #define DEFAULT_STACK_SIZE 131072
 #define DEFAULT_GUARD_SIZE 8192

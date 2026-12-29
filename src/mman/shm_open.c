@@ -11,11 +11,12 @@
 #define malloc __libc_malloc
 #define free __libc_free
 
-char *__shm_mapname(const char *name)
+char *__shm_mapname(const char *name, int semaphore)
 {
 	char *p;
 	char *path;
-	size_t length;
+	size_t length, prefix_length;
+	const char *prefix;
 
 	while (*name == '/') name++;
 	if (*(p = __strchrnul(name, '/')) || p==name ||
@@ -24,14 +25,19 @@ char *__shm_mapname(const char *name)
 		return 0;
 	}
 	length = p-name;
-	if (length > SIZE_MAX-10) {
+	prefix = semaphore ? "sem." : "";
+	if (!semaphore && (!strncmp(name, "sem.", 4) || !strncmp(name, "shm.", 4) ||
+	                   !strncmp(name, ".sem-", 5))) prefix = "shm.";
+	prefix_length = strlen(prefix);
+	if (length > SIZE_MAX - 10 - prefix_length) {
 		errno = ENAMETOOLONG;
 		return 0;
 	}
-	path = malloc(length+10);
+	path = malloc(length + 10 + prefix_length);
 	if (!path) return 0;
 	memcpy(path, "/dev/shm/", 9);
-	memcpy(path+9, name, length+1);
+	memcpy(path + 9, prefix, prefix_length);
+	memcpy(path + 9 + prefix_length, name, length + 1);
 	return path;
 }
 
@@ -42,7 +48,7 @@ int shm_open(const char *name, int flag, mode_t mode)
 	int saved_errno;
 	char *path;
 
-	path = __shm_mapname(name);
+	path = __shm_mapname(name, 0);
 	if (!path) return -1;
 	pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cs);
 	fd = open(path, flag|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK, mode);
@@ -59,7 +65,7 @@ int shm_unlink(const char *name)
 	int result;
 	int saved_errno;
 
-	path = __shm_mapname(name);
+	path = __shm_mapname(name, 0);
 	if (!path) return -1;
 	result = unlink(path);
 	saved_errno = errno;

@@ -8,8 +8,6 @@
 #include "lock.h"
 #include "syscall.h"
 
-extern char **__environ;
-
 static volatile int signal_lock[1];
 static unsigned int signal_users;
 static struct sigaction oldint, oldquit;
@@ -70,8 +68,7 @@ int system(const char *cmd)
 	posix_spawnattr_setsigmask(&attr, &child.mask);
 	posix_spawnattr_setsigdefault(&attr, &reset);
 	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK);
-	ret = posix_spawn(&child.pid, "/bin/sh", 0, &attr,
-		(char *[]){"sh", "-c", (char *)cmd, 0}, __environ);
+	ret = __spawn_shell(&child.pid, 0, &attr, cmd);
 	posix_spawnattr_destroy(&attr);
 
 	pthread_cleanup_push(system_restore, &child);

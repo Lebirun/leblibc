@@ -31,7 +31,9 @@ fail:
 	}
 	base = (size_t [3]){0, c->pos, c->len}[whence];
 	if (off < -base || off > SSIZE_MAX-base) goto fail;
-	return c->pos = base+off;
+	c->pos = base+off;
+	*c->sizep = c->pos < c->len ? c->pos : c->len;
+	return c->pos;
 }
 
 static size_t ms_write(FILE *f, const unsigned char *buf, size_t len)

@@ -1,13 +1,27 @@
 #include "stdio_impl.h"
 #include <limits.h>
 #include <errno.h>
+#include <sys/stat.h>
 
 off_t __ftello_unlocked(FILE *f)
 {
 	off_t adjustment = 0;
-	off_t pos = f->seek(f, 0,
-		(f->flags & F_APP) && f->wpos != f->wbase
-		? SEEK_END : SEEK_CUR);
+	off_t pos, current;
+	struct stat st;
+
+	if ((f->flags & F_APP) && f->wpos != f->wbase) {
+		if (f->seek == __stdio_seek && fstat(f->fd, &st) == 0 &&
+		    S_ISREG(st.st_mode)) {
+			pos = st.st_size;
+		} else {
+			current = f->seek(f, 0, SEEK_CUR);
+			if (current < 0) return current;
+			pos = f->seek(f, 0, SEEK_END);
+			if (pos >= 0 && f->seek(f, current, SEEK_SET) < 0) return -1;
+		}
+	} else {
+		pos = f->seek(f, 0, SEEK_CUR);
+	}
 	if (pos < 0) return pos;
 
 	

@@ -48,7 +48,7 @@ sem_t *sem_open(const char *name, int flags, ...)
 	size_t newcap;
 	int saved_errno;
 
-	mapped_name = __shm_mapname(name);
+	mapped_name = __shm_mapname(name, 1);
 	if (!mapped_name)
 		return SEM_FAILED;
 	name = mapped_name;
@@ -128,7 +128,7 @@ sem_t *sem_open(const char *name, int flags, ...)
 		}
 		
 		clock_gettime(CLOCK_REALTIME, &ts);
-		snprintf(tmp, sizeof(tmp), "/dev/shm/tmp-%d", (int)ts.tv_nsec);
+		snprintf(tmp, sizeof(tmp), "/dev/shm/.sem-%d", (int)ts.tv_nsec);
 		fd = open(tmp, O_CREAT|O_EXCL|FLAGS, mode);
 		if (fd < 0) {
 			if (errno == EEXIST) continue;
@@ -146,8 +146,10 @@ sem_t *sem_open(const char *name, int flags, ...)
 		if (!e) break;
 		munmap(map, sizeof(sem_t));
 		
-		if (e != EEXIST || flags == (O_CREAT|O_EXCL))
+		if (e != EEXIST || flags == (O_CREAT|O_EXCL)) {
+			errno = e;
 			goto fail;
+		}
 	}
 
 	
@@ -177,10 +179,10 @@ sem_t *sem_open(const char *name, int flags, ...)
 fail:
 	saved_errno = errno;
 	free(mapped_name);
-	pthread_setcancelstate(cs, 0);
 	LOCK(lock);
 	semtab[slot].sem = 0;
 	UNLOCK(lock);
+	pthread_setcancelstate(cs, 0);
 	errno = saved_errno;
 	return SEM_FAILED;
 }

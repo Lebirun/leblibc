@@ -5,6 +5,8 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include "syscall.h"
 #include "lock.h"
@@ -127,6 +129,10 @@ static int child(void *args_vp)
 				if (fd != op->fd) {
 					if ((ret=__sys_dup2(fd, op->fd))<0)
 						goto fail;
+					if (op->oflag & O_CLOEXEC) {
+						ret = __syscall(SYS_fcntl, op->fd, F_SETFD, FD_CLOEXEC);
+						if (ret < 0) goto fail;
+					}
 					__syscall(SYS_close, fd);
 				}
 				break;
@@ -218,4 +224,28 @@ fail:
 	pthread_setcancelstate(cs, 0);
 
 	return ec;
+}
+
+
+int __spawn_shell(pid_t *pid, const posix_spawn_file_actions_t *actions,
+                  const posix_spawnattr_t *attr, const char *command)
+{
+	extern char **__environ;
+	char *args[] = { "sh", "-c", (char *)command, 0 };
+	char *padded = 0;
+	size_t length;
+	int result;
+
+	if (*command == '-' || *command == '+') {
+		length = strlen(command);
+		if (length > SIZE_MAX - 2) return ENOMEM;
+		padded = malloc(length + 2);
+		if (!padded) return ENOMEM;
+		padded[0] = ' ';
+		memcpy(padded + 1, command, length + 1);
+		args[2] = padded;
+	}
+	result = posix_spawn(pid, "/bin/sh", actions, attr, args, __environ);
+	free(padded);
+	return result;
 }

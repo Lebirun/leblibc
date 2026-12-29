@@ -12,22 +12,15 @@ int select(int n, fd_set *restrict rfds, fd_set *restrict wfds, fd_set *restrict
 	time_t s = tv ? tv->tv_sec : 0;
 	suseconds_t us = tv ? tv->tv_usec : 0;
 	long ns;
-	const time_t max_time = (1ULL<<8*sizeof(time_t)-1)-1;
 #if defined(__x86_64__) && defined(LEBIRUN_SYSCALL_FLAG) && defined(SYS_select)
 	struct timeval remaining;
 	int result;
+#elif defined(SYS_pselect6_time64)
+	int r;
 #endif
 
-	if (s<0 || us<0) return __syscall_ret(-EINVAL);
-	if (us/1000000 > max_time - s) {
-		s = max_time;
-		us = 999999;
-		ns = 999999999;
-	} else {
-		s += us/1000000;
-		us %= 1000000;
-		ns = us*1000;
-	}
+	if (s < 0 || us < 0 || us >= 1000000) return __syscall_ret(-EINVAL);
+	ns = us * 1000;
 
 #if defined(__x86_64__) && defined(LEBIRUN_SYSCALL_FLAG) && defined(SYS_select)
 	remaining.tv_sec = s;
@@ -37,7 +30,7 @@ int select(int n, fd_set *restrict rfds, fd_set *restrict wfds, fd_set *restrict
 	return result;
 #else
 #ifdef SYS_pselect6_time64
-	int r = -ENOSYS;
+	r = -ENOSYS;
 	if (SYS_pselect6 == SYS_pselect6_time64 || !IS32BIT(s))
 		r = __syscall_cp(SYS_pselect6_time64, n, rfds, wfds, efds,
 			tv ? ((long long[]){s, ns}) : 0,

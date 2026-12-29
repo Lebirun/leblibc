@@ -210,10 +210,10 @@ recu_strftime:
 
 size_t __strftime_l(char *restrict s, size_t n, const char *restrict f, const struct tm *restrict tm, locale_t loc)
 {
-	size_t l, k;
+	size_t l, k, d;
 	char buf[100];
 	char *p;
-	const char *t;
+	const char *t, *composite;
 	int pad, plus;
 	unsigned long width;
 	for (l=0; l<n; f++) {
@@ -242,6 +242,20 @@ size_t __strftime_l(char *restrict s, size_t n, const char *restrict f, const st
 		}
 		f = p;
 		if (*f == 'E' || *f == 'O') f++;
+		composite = 0;
+		switch (*f) {
+		case 'c': composite = __nl_langinfo_l(D_T_FMT, loc); break;
+		case 'r': composite = __nl_langinfo_l(T_FMT_AMPM, loc); break;
+		case 'x': composite = __nl_langinfo_l(D_FMT, loc); break;
+		case 'X': composite = __nl_langinfo_l(T_FMT, loc); break;
+		}
+		if (composite) {
+			if (!*composite) continue;
+			k = __strftime_l(s + l, n - l, composite, tm, loc);
+			if (!k) break;
+			l += k;
+			continue;
+		}
 		t = __strftime_fmt_1(&buf, &k, *f, tm, loc, pad);
 		if (!t) break;
 		if (width) {
@@ -249,7 +263,6 @@ size_t __strftime_l(char *restrict s, size_t n, const char *restrict f, const st
 			if (*t=='+' || *t=='-') t++, k--;
 			for (; *t=='0' && t[1]-'0'<10U; t++, k--);
 			if (width < k) width = k;
-			size_t d;
 			for (d=0; t[d]-'0'<10U; d++);
 			if (tm->tm_year < -1900) {
 				s[l++] = '-';

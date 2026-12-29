@@ -2,6 +2,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <stdlib.h>
+#include <errno.h>
 #include "locale_impl.h"
 #include "libc.h"
 #include "lock.h"
@@ -42,7 +43,7 @@ const struct __locale_map *__get_locale(int cat, const char *val)
 	size_t path_size;
 	size_t map_size;
 	const void *map;
-	int builtin;
+	int builtin, from_environment = !*val;
 
 	if (!*val) {
 		(val = getenv("LC_ALL")) && *val ||
@@ -53,7 +54,13 @@ const struct __locale_map *__get_locale(int cat, const char *val)
 
 	
 	for (n=0; val[n] && val[n]!='/'; n++);
-	if (val[0]=='.' || val[n]) val = "C.UTF-8";
+	if (val[0] == '.' || val[n]) {
+		if (!from_environment) {
+			errno = EINVAL;
+			return LOC_MAP_FAILED;
+		}
+		val = "C.UTF-8";
+	}
 	builtin = (val[0]=='C' && !val[1])
 		|| !strcmp(val, "C.UTF-8")
 		|| !strcmp(val, "POSIX");
@@ -65,7 +72,8 @@ const struct __locale_map *__get_locale(int cat, const char *val)
 	}
 
 	for (p=loc_head; p; p=p->next)
-		if (!strcmp(val, p->name)) return p;
+		if (!strcmp(val, p->name) &&
+		    (from_environment || p->map != __c_dot_utf8.map)) return p;
 
 	if (!libc.secure) path = getenv("MUSL_LOCPATH");
 	buf = 0;
@@ -105,20 +113,19 @@ const struct __locale_map *__get_locale(int cat, const char *val)
 		}
 	}
 
-	
-	if (!new && n <= SIZE_MAX-sizeof *new-1 &&
-	    (new = malloc(sizeof *new+n+1))) {
-		new->map = __c_dot_utf8.map;
-		new->map_size = __c_dot_utf8.map_size;
-		new->name = (char *)(new+1);
-		memcpy((char *)new->name, val, n);
-		((char *)new->name)[n] = 0;
-		new->next = loc_head;
-		loc_head = new;
+	if (new) return new;
+	if (from_environment) {
+		if (n <= SIZE_MAX - sizeof *new - 1 && (new = malloc(sizeof *new+n+1))) {
+			new->map = __c_dot_utf8.map;
+			new->map_size = __c_dot_utf8.map_size;
+			new->name = (char *)(new+1);
+			memcpy((char *)new->name, val, n + 1);
+			new->next = loc_head;
+			loc_head = new;
+			return new;
+		}
+		return cat == LC_CTYPE ? &__c_dot_utf8 : 0;
 	}
-
-	
-	if (!new && cat == LC_CTYPE) new = (void *)&__c_dot_utf8;
-
-	return new;
+	errno = ENOENT;
+	return LOC_MAP_FAILED;
 }

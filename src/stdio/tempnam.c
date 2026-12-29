@@ -14,8 +14,18 @@ char *tempnam(const char *dir, const char *pfx)
 	char probe;
 	size_t l, dl, pl;
 	int r;
+	struct stat st;
+	const char *tmpdir = getenv("TMPDIR");
+
+	if (tmpdir && *tmpdir && stat(tmpdir, &st) == 0 && S_ISDIR(st.st_mode))
+		dir = tmpdir;
 
 	if (!dir) dir = P_tmpdir;
+	if (stat(dir, &st) < 0) return 0;
+	if (!S_ISDIR(st.st_mode)) {
+		errno = ENOTDIR;
+		return 0;
+	}
 	if (!pfx) pfx = "temp";
 
 	dl = strlen(dir);
@@ -44,6 +54,7 @@ char *tempnam(const char *dir, const char *pfx)
 		if (r == -ENOENT) return s;
 		if (r < 0 && r != -EINVAL) {
 			free(s);
+			errno = -r;
 			return 0;
 		}
 	}

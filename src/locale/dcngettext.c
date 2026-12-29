@@ -44,15 +44,12 @@ static char *gettextdir(const char *domainname, size_t *dirlen)
 static volatile int lock[1];
 volatile int *const __gettext_lockptr = lock;
 
-char *bindtextdomain(const char *domainname, const char *dirname)
+static struct binding *set_binding(const char *domainname, const char *dirname, int missing_only)
 {
 	struct binding *p, *q;
 	size_t domlen;
 	size_t dirlen;
 	size_t alloc_size;
-
-	if (!domainname) return 0;
-	if (!dirname) return gettextdir(domainname, &(size_t){0});
 
 	domlen = strlen(domainname);
 	dirlen = strlen(dirname);
@@ -64,6 +61,14 @@ char *bindtextdomain(const char *domainname, const char *dirname)
 	alloc_size = sizeof *p + domlen + dirlen + 2;
 
 	LOCK(lock);
+	if (missing_only) {
+		for (p = bindings; p; p = p->next) {
+			if (p->active && !strcmp(p->domainname, domainname)) {
+				UNLOCK(lock);
+				return p;
+			}
+		}
+	}
 
 	for (p=bindings; p; p=p->next) {
 		if (!strcmp(p->domainname, domainname) &&
@@ -96,7 +101,24 @@ char *bindtextdomain(const char *domainname, const char *dirname)
 
 	UNLOCK(lock);
 	
-	return (char *)p->dirname;
+	return p;
+}
+
+static const char default_dir[] = "/usr/share/locale";
+
+char *bindtextdomain(const char *domainname, const char *dirname)
+{
+	struct binding *binding;
+	size_t dirlen;
+	char *bound;
+
+	if (!domainname || !*domainname) return 0;
+	if (!dirname) {
+		bound = gettextdir(domainname, &dirlen);
+		return bound ? bound : (char *)default_dir;
+	}
+	binding = set_binding(domainname, dirname, 0);
+	return binding ? binding->dirname : 0;
 }
 
 static const char catnames[][12] = {
@@ -136,6 +158,7 @@ char *dcngettext(const char *domainname, const char *msgid1, const char *msgid2,
 	const struct __locale_map *lm;
 	size_t domlen;
 	struct binding *q;
+	const char *trans;
 	int old_errno = errno;
 
 	
@@ -150,7 +173,6 @@ char *dcngettext(const char *domainname, const char *msgid1, const char *msgid2,
 	for (q=bindings; q; q=q->next)
 		if (!strcmp(q->domainname, domainname) && q->active)
 			break;
-	if (!q) goto notrans;
 
 	lm = loc->cat[category];
 	if (!lm) {
@@ -159,15 +181,20 @@ notrans:
 		return (char *) ((n == 1) ? msgid1 : msgid2);
 	}
 
+	if (!q && !(q = set_binding(domainname, default_dir, 1))) goto notrans;
+
 	for (p=cats; p; p=p->next)
 		if (p->binding == q && p->lm == lm && p->cat == category)
 			break;
 
 	if (!p) {
-		const char *dirname, *locname, *catname, *modname, *locp;
-		size_t dirlen, loclen, catlen, modlen, alt_modlen;
+		const char *dirname, *locname, *catname, *modname, *locp, *csp, *r;
+		size_t dirlen, loclen, catlen, modlen, alt_modlen, map_size, name_size;
 		void *old_cats;
-		size_t map_size;
+		char *name, *z;
+		const void *map;
+		const char *rule = "n!=1;";
+		unsigned long np = 2;
 
 		dirname = q->dirname;
 		locname = lm->name;
@@ -184,17 +211,21 @@ notrans:
 		loclen = modname-locname;
 
 		
-		const char *csp = memchr(locname, '.', loclen);
+		csp = memchr(locname, '.', loclen);
 		if (csp) loclen = csp-locname;
 
-		char name[dirlen+1 + loclen+modlen+1 + catlen+1 + domlen+3 + 1];
-		const void *map;
+		if (domlen > SIZE_MAX - dirlen || dirlen + domlen > SIZE_MAX - catlen - 6 ||
+		    loclen + modlen > SIZE_MAX - (dirlen + domlen + catlen + 6))
+			goto notrans;
+		name_size = dirlen + domlen + loclen + modlen + catlen + 6;
+		name = malloc(name_size);
+		if (!name) goto notrans;
 
 		for (;;) {
-			snprintf(name, sizeof name, "%s/%.*s%.*s/%s/%s.mo\0",
+			snprintf(name, name_size, "%s/%.*s%.*s/%s/%s.mo",
 				dirname, (int)loclen, locname,
 				(int)alt_modlen, modname, catname, domainname);
-			if (map = __map_file(name, &map_size)) break;
+			if ((map = __map_file(name, &map_size))) break;
 
 			
 			if (alt_modlen) {
@@ -206,6 +237,7 @@ notrans:
 				break;
 			}
 		}
+		__libc_free(name);
 		if (!map) goto notrans;
 
 		p = calloc(sizeof *p, 1);
@@ -219,10 +251,7 @@ notrans:
 		p->map = map;
 		p->map_size = map_size;
 
-		const char *rule = "n!=1;";
-		unsigned long np = 2;
-		const char *r = __mo_lookup(p->map, p->map_size, "");
-		char *z;
+		r = __mo_lookup(p->map, p->map_size, "");
 		while (r && strncmp(r, "Plural-Forms:", 13)) {
 			z = strchr(r, '\n');
 			r = z ? z+1 : 0;
@@ -251,14 +280,14 @@ notrans:
 		} while (a_cas_p(&cats, old_cats, p) != old_cats);
 	}
 
-	const char *trans = __mo_lookup(p->map, p->map_size, msgid1);
+	trans = __mo_lookup(p->map, p->map_size, msgid1);
 	if (!trans) goto notrans;
 
 	
 
 	if (msgid2 && p->nplurals) {
 		unsigned long plural = __pleval(p->plural_rule, n);
-		if (plural > p->nplurals) goto notrans;
+		if (plural >= p->nplurals) goto notrans;
 		while (plural--) {
 			size_t rem = p->map_size - (trans - (char *)p->map);
 			size_t l = strnlen(trans, rem);

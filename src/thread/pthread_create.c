@@ -289,6 +289,7 @@ int __pthread_create(pthread_t *restrict res, const pthread_attr_t *restrict att
 	if (!attrp || c11) {
 		attr._a_stacksize = __default_stacksize;
 		attr._a_guardsize = __default_guardsize;
+		if (!c11) attr._a_detach = __default_detach;
 	}
 	tsd_size = __pthread_tsd_size;
 	if (libc.tls_size > SIZE_MAX-tsd_size) goto fail;

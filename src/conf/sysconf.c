@@ -120,7 +120,11 @@ long sysconf(int name)
 		[_SC_MEMLOCK] = VER,
 		[_SC_MEMLOCK_RANGE] = VER,
 		[_SC_MEMORY_PROTECTION] = VER,
+#ifdef LEBIRUN_SYSCALL_FLAG
+		[_SC_MESSAGE_PASSING] = -1,
+#else
 		[_SC_MESSAGE_PASSING] = VER,
+#endif
 		[_SC_SEMAPHORES] = VER,
 		[_SC_SHARED_MEMORY_OBJECTS] = VER,
 		[_SC_AIO_LISTIO_MAX] = -1,

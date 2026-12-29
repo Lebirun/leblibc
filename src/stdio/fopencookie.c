@@ -51,6 +51,8 @@ bail:
 	return readlen;
 }
 
+static off_t cookieseek(FILE *, off_t, int);
+
 static size_t cookiewrite(FILE *f, const unsigned char *buf, size_t len)
 {
 	struct fcookie *fc = f->cookie;
@@ -61,7 +63,10 @@ static size_t cookiewrite(FILE *f, const unsigned char *buf, size_t len)
 		if (cookiewrite(f, f->wpos, len2) < len2) return 0;
 	}
 	if (!len) return 0;
-	ret = fc->iofuncs.write ? fc->iofuncs.write(fc->cookie, (const char *)buf, len) : -1;
+	ret = -1;
+	if (fc->iofuncs.write && (!(f->flags & F_APP) ||
+	    !fc->iofuncs.seek || cookieseek(f, 0, SEEK_END) >= 0))
+		ret = fc->iofuncs.write(fc->cookie, (const char *)buf, len);
 	if (ret < 0 || (size_t)ret < len) {
 		if (!fc->iofuncs.write) errno = EBADF;
 		f->wpos = f->wbase = f->wend = 0;
@@ -80,7 +85,7 @@ static off_t cookieseek(FILE *f, off_t off, int whence)
 		return -1;
 	}
 	if (!fc->iofuncs.seek) {
-		errno = ENOTSUP;
+		errno = ESPIPE;
 		return -1;
 	}
 	res = fc->iofuncs.seek(fc->cookie, &off, whence);
@@ -114,6 +119,7 @@ FILE *fopencookie(void *cookie, const char *mode, cookie_io_functions_t iofuncs)
 
 	
 	if (!strchr(mode, '+')) f->f.flags = (*mode == 'r') ? F_NOWR : F_NORD;
+	if (*mode == 'a') f->f.flags |= F_APP;
 
 	
 	f->fc.cookie = cookie;

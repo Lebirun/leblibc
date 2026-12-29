@@ -34,7 +34,9 @@ FILE *freopen(const char *restrict filename, const char *restrict mode, FILE *re
 		}
 		if (fl & O_TRUNC) {
 			if (fstat(f->fd, &st) < 0) goto fail;
-			if (S_ISREG(st.st_mode) && ftruncate(f->fd, 0) < 0) goto fail;
+			if (S_ISREG(st.st_mode) &&
+			    (ftruncate(f->fd, 0) < 0 || lseek(f->fd, 0, SEEK_SET) < 0))
+				goto fail;
 		}
 		if (fcntl(f->fd, F_SETFL, (old_flags & ~O_APPEND) | (fl & O_APPEND)) < 0)
 			goto fail;
@@ -72,7 +74,9 @@ FILE *freopen(const char *restrict filename, const char *restrict mode, FILE *re
 	return f;
 
 fail2:
+	error = errno;
 	fclose(f2);
+	errno = error;
 fail:
 	error = errno;
 	fclose(f);

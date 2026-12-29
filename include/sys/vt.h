@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define VT_GETSTATE2 0x56F0
+#define VT_STATE_CONSOLE16 0x0001u
 
 struct vt_stat2 {
 	uint64_t v_active;

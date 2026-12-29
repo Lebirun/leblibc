@@ -17,6 +17,11 @@ char *textdomain(const char *domainname)
 	size_t domlen;
 
 	if (!domainname) return __gettextdomain();
+	if (!*domainname) {
+		free(current_domain);
+		current_domain = 0;
+		return __gettextdomain();
+	}
 
 	domlen = strlen(domainname);
 	new_domain = malloc(domlen+1);

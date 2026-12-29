@@ -2,8 +2,6 @@
 #include "pthread_impl.h"
 #include <string.h>
 
-#define MAX(a,b) ((a)>(b) ? (a) : (b))
-
 int pthread_setattr_default_np(const pthread_attr_t *attrp)
 {
 	pthread_attr_t tmp;
@@ -15,6 +13,10 @@ int pthread_setattr_default_np(const pthread_attr_t *attrp)
 	zero = (pthread_attr_t){ 0 };
 	tmp._a_stacksize = 0;
 	tmp._a_guardsize = 0;
+	tmp._a_detach = 0;
+	if (attrp->_a_detach != PTHREAD_CREATE_JOINABLE &&
+	    attrp->_a_detach != PTHREAD_CREATE_DETACHED)
+		return EINVAL;
 	if (memcmp(&tmp, &zero, sizeof tmp))
 		return EINVAL;
 
@@ -22,8 +24,9 @@ int pthread_setattr_default_np(const pthread_attr_t *attrp)
 	guard = attrp->_a_guardsize;
 
 	__inhibit_ptc();
-	__default_stacksize = MAX(__default_stacksize, stack);
-	__default_guardsize = MAX(__default_guardsize, guard);
+	if (stack) __default_stacksize = stack;
+	__default_guardsize = guard;
+	__default_detach = attrp->_a_detach;
 	__release_ptc();
 
 	return 0;
@@ -32,10 +35,10 @@ int pthread_setattr_default_np(const pthread_attr_t *attrp)
 int pthread_getattr_default_np(pthread_attr_t *attrp)
 {
 	__acquire_ptc();
-	*attrp = (pthread_attr_t) {
-		._a_stacksize = __default_stacksize,
-		._a_guardsize = __default_guardsize,
-	};
+	*attrp = (pthread_attr_t){0};
+	attrp->_a_stacksize = __default_stacksize;
+	attrp->_a_guardsize = __default_guardsize;
+	attrp->_a_detach = __default_detach;
 	__release_ptc();
 	return 0;
 }

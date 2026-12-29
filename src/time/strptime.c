@@ -6,16 +6,31 @@
 #include <string.h>
 #include <strings.h>
 
-char *strptime(const char *restrict s, const char *restrict f, struct tm *restrict tm)
+#include <errno.h>
+#include <limits.h>
+#include "time_impl.h"
+
+struct parse_state {
+	int want_century, century, relyear;
+	int ampm, hour12, have_year, have_weekday;
+	int week, week_mode, iso_year, have_iso_year;
+};
+
+static const char *parse_time(const char *s, const char *f, struct tm *tm,
+                              struct parse_state *state)
 {
-	int i, w, neg, adj, min, range, *dest, dummy;
-	char tmp[20], *p, *new_f;
-	const char *ex;
+	int i, w, neg, adj, min, range, *dest, saved_errno;
+	unsigned long width;
+	long long value;
+	time_t seconds;
+	char tmp[20], *new_f;
+	const char *ex, *p;
 	size_t len;
-	int want_century = 0, century = 0, relyear = 0;
+	char conv;
+
 	while (*f) {
 		if (*f != '%') {
-			if (isspace(*f)) for (; *s && isspace(*s); s++);
+			if (isspace((unsigned char)*f)) for (; isspace((unsigned char)*s); s++);
 			else if (*s != *f) return 0;
 			else s++;
 			f++;
@@ -23,14 +38,17 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 		}
 		f++;
 		if (*f == '+') f++;
-		if (isdigit(*f)) {
-			w=strtoul(f, &new_f, 10);
+		w = -1;
+		if (isdigit((unsigned char)*f)) {
+			width = strtoul(f, &new_f, 10);
+			if (!width || width > INT_MAX) return 0;
+			w = width;
 			f = new_f;
-		} else {
-			w=-1;
 		}
-		adj=0;
-		switch (*f++) {
+		if (*f == 'E' || *f == 'O') f++;
+		conv = *f++;
+		adj = 0;
+		switch (conv) {
 		case 'a': case 'A':
 			dest = &tm->tm_wday;
 			min = ABDAY_1;
@@ -42,21 +60,25 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 			range = 12;
 			goto symbolic_range;
 		case 'c':
-			s = strptime(s, nl_langinfo(D_T_FMT), tm);
+			s = parse_time(s, nl_langinfo(D_T_FMT), tm, state);
 			if (!s) return 0;
 			break;
 		case 'C':
-			dest = &century;
+			dest = &state->century;
 			if (w<0) w=2;
-			want_century |= 2;
+			state->want_century |= 2;
 			goto numeric_digits;
-		case 'd': case 'e':
+		case 'e':
+			while (isspace((unsigned char)*s)) s++;
+			goto day;
+		case 'd':
+		day:
 			dest = &tm->tm_mday;
 			min = 1;
 			range = 31;
 			goto numeric_range;
 		case 'D':
-			s = strptime(s, "%m/%d/%y", tm);
+			s = parse_time(s, "%m/%d/%y", tm, state);
 			if (!s) return 0;
 			break;
 		case 'F':
@@ -66,16 +88,18 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 			for (; *s && i<(size_t)w && i+1<sizeof tmp; i++)
 				tmp[i] = *s++;
 			tmp[i] = 0;
-			p = strptime(tmp, "%12Y-%m-%d", tm);
+			p = parse_time(tmp, "%12Y-%m-%d", tm, state);
 			if (!p) return 0;
 			s -= tmp+i-p;
 			break;
 		case 'H':
+			state->hour12 = 0;
 			dest = &tm->tm_hour;
 			min = 0;
 			range = 24;
 			goto numeric_range;
 		case 'I':
+			state->hour12 = 1;
 			dest = &tm->tm_hour;
 			min = 1;
 			range = 12;
@@ -103,32 +127,41 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 		case 'p':
 			ex = nl_langinfo(AM_STR);
 			len = strlen(ex);
-			if (!strncasecmp(s, ex, len)) {
-				tm->tm_hour %= 12;
+			if (len && !strncasecmp(s, ex, len)) {
+				state->ampm = 0;
 				s += len;
 				break;
 			}
 			ex = nl_langinfo(PM_STR);
 			len = strlen(ex);
-			if (!strncasecmp(s, ex, len)) {
-				tm->tm_hour %= 12;
-				tm->tm_hour += 12;
+			if (len && !strncasecmp(s, ex, len)) {
+				state->ampm = 1;
 				s += len;
 				break;
 			}
 			return 0;
 		case 'r':
-			s = strptime(s, nl_langinfo(T_FMT_AMPM), tm);
+			s = parse_time(s, nl_langinfo(T_FMT_AMPM), tm, state);
 			if (!s) return 0;
 			break;
 		case 'R':
-			s = strptime(s, "%H:%M", tm);
+			s = parse_time(s, "%H:%M", tm, state);
 			if (!s) return 0;
 			break;
 		case 's':
-			if (*s == '-') s++;
-			if (!isdigit(*s)) return 0;
-			while (isdigit(*s)) s++;
+			p = s + (*s == '+' || *s == '-');
+			if (!isdigit((unsigned char)*p)) return 0;
+			saved_errno = errno;
+			errno = 0;
+			value = strtoll(s, &new_f, 10);
+			if (errno == ERANGE) return 0;
+			errno = saved_errno;
+			seconds = value;
+			if ((long long)seconds != value || !localtime_r(&seconds, tm)) return 0;
+			s = new_f;
+			state->want_century = 0;
+			state->ampm = -1;
+			state->have_year = state->have_weekday = 1;
 			break;
 		case 'S':
 			dest = &tm->tm_sec;
@@ -136,26 +169,30 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 			range = 61;
 			goto numeric_range;
 		case 'T':
-			s = strptime(s, "%H:%M:%S", tm);
+			s = parse_time(s, "%H:%M:%S", tm, state);
 			if (!s) return 0;
 			break;
 		case 'U':
 		case 'W':
-			dest = &dummy;
+			state->week_mode = conv;
+			dest = &state->week;
 			min = 0;
 			range = 54;
 			goto numeric_range;
 		case 'V':
-			dest = &dummy;
+			state->week_mode = conv;
+			dest = &state->week;
 			min = 1;
 			range = 53;
 			goto numeric_range;
 		case 'g':
-			dest = &dummy;
-			w = 2;
+			state->have_iso_year = 1;
+			dest = &state->iso_year;
+			if (w < 0) w = 2;
 			goto numeric_digits;
 		case 'G':
-			dest = &dummy;
+			state->have_iso_year = 1;
+			dest = &state->iso_year;
 			if (w<0) w=4;
 			goto numeric_digits;
 		case 'u':
@@ -169,43 +206,49 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 			range = 7;
 			goto numeric_range;
 		case 'x':
-			s = strptime(s, nl_langinfo(D_FMT), tm);
+			s = parse_time(s, nl_langinfo(D_FMT), tm, state);
 			if (!s) return 0;
 			break;
 		case 'X':
-			s = strptime(s, nl_langinfo(T_FMT), tm);
+			s = parse_time(s, nl_langinfo(T_FMT), tm, state);
 			if (!s) return 0;
 			break;
 		case 'y':
-			dest = &relyear;
-			w = 2;
-			want_century |= 1;
+			dest = &state->relyear;
+			if (w < 0) w = 2;
+			state->want_century |= 1;
 			goto numeric_digits;
 		case 'Y':
 			dest = &tm->tm_year;
 			if (w<0) w=4;
 			adj = 1900;
-			want_century = 0;
+			state->want_century = 0;
 			goto numeric_digits;
 		case 'z':
 			if (*s == '+') neg = 0;
 			else if (*s == '-') neg = 1;
 			else return 0;
-			for (i=0; i<4; i++) if (!isdigit(s[1+i])) return 0;
+			for (i = 1; i <= 4; i++)
+				if (!isdigit((unsigned char)s[i])) return 0;
+			if (s[3] > '5') return 0;
 			tm->__tm_gmtoff = (s[1]-'0')*36000+(s[2]-'0')*3600
 				+ (s[3]-'0')*600 + (s[4]-'0')*60;
 			if (neg) tm->__tm_gmtoff = -tm->__tm_gmtoff;
 			s += 5;
 			break;
 		case 'Z':
-			if (!strncmp(s, tzname[0], len = strlen(tzname[0]))) {
+			tzset();
+			len = strlen(tzname[0]);
+			if (len && !strncmp(s, tzname[0], len)) {
 				tm->tm_isdst = 0;
 				s += len;
-			} else if (!strncmp(s, tzname[1], len=strlen(tzname[1]))) {
+			} else if ((len = strlen(tzname[1])) && !strncmp(s, tzname[1], len)) {
 				tm->tm_isdst = 1;
 				s += len;
 			} else {
-				while ((*s|32)-'a' <= 'z'-'a') s++;
+				p = s;
+				while ((unsigned)((*s | 32) - 'a') <= 'z' - 'a') s++;
+				if (s == p) return 0;
 			}
 			break;
 		case '%':
@@ -214,26 +257,30 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 		default:
 			return 0;
 		numeric_range:
-			if (!isdigit(*s)) return 0;
-			*dest = 0;
-			for (i=1; i<=min+range && isdigit(*s); i*=10)
-				*dest = *dest * 10 + *s++ - '0';
-			if (*dest - min >= (unsigned)range) return 0;
-			*dest -= adj;
-			switch((char *)dest - (char *)tm) {
-			case offsetof(struct tm, tm_yday):
-				;
+			if (!isdigit((unsigned char)*s)) return 0;
+			if (w < 0) w = min+range > 100 ? 3 : min+range > 10 ? 2 : 1;
+			value = 0;
+			for (i = 0; i < w && isdigit((unsigned char)*s); i++) {
+				value = value * 10 + *s++ - '0';
+				if (value >= min + range) return 0;
 			}
+			if (value < min) return 0;
+			*dest = conv == 'u' ? value % 7 : value - adj;
 			goto update;
 		numeric_digits:
-			neg = 0;
-			if (*s == '+') s++;
-			else if (*s == '-') neg=1, s++;
-			if (!isdigit(*s)) return 0;
-			for (*dest=i=0; i<w && isdigit(*s); i++)
-				*dest = *dest * 10 + *s++ - '0';
-			if (neg) *dest = -*dest;
-			*dest -= adj;
+			neg = *s == '-';
+			if (*s == '+' || neg) s++;
+			if (!isdigit((unsigned char)*s)) return 0;
+			value = 0;
+			for (i = 0; i < w && isdigit((unsigned char)*s); i++) {
+				value = value * 10 + *s++ - '0';
+				if (value > (long long)INT_MAX + 1901) return 0;
+			}
+			value = (neg ? -value : value) - adj;
+			if (value < INT_MIN || value > INT_MAX) return 0;
+			*dest = value;
+			if (conv == 'g' && *dest >= 0 && *dest <= 99)
+				*dest += *dest <= 68 ? 2000 : 1900;
 			goto update;
 		symbolic_range:
 			for (i=2*range-1; i>=0; i--) {
@@ -247,14 +294,56 @@ char *strptime(const char *restrict s, const char *restrict f, struct tm *restri
 			if (i<0) return 0;
 			goto update;
 		update:
-			
-			;
+			if (dest == &tm->tm_wday) state->have_weekday = 1;
+			if (conv == 'Y' || conv == 'y' || conv == 'C') state->have_year = 1;
 		}
 	}
-	if (want_century) {
-		tm->tm_year = relyear;
-		if (want_century & 2) tm->tm_year += century * 100 - 1900;
-		else if (tm->tm_year <= 68) tm->tm_year += 100;
+	return s;
+}
+
+char *strptime(const char *restrict s, const char *restrict f, struct tm *restrict tm)
+{
+	struct parse_state state = { .ampm = -1 };
+	struct tm date;
+	long long year, first;
+	int day, weekday;
+
+	s = parse_time(s, f, tm, &state);
+	if (!s) return 0;
+	if (state.want_century) {
+		year = state.relyear;
+		if (state.want_century & 2) year += (long long)state.century * 100 - 1900;
+		else if (year <= 68) year += 100;
+		if (year < INT_MIN || year > INT_MAX) return 0;
+		tm->tm_year = year;
+	}
+	if (state.ampm >= 0 && (state.hour12 || (unsigned)tm->tm_hour < 12))
+		tm->tm_hour = tm->tm_hour % 12 + state.ampm * 12;
+
+	if (state.week_mode && state.have_weekday && (state.have_year || state.have_iso_year)) {
+		year = state.week_mode == 'V' && state.have_iso_year ?
+		       (long long)state.iso_year - 1900 : tm->tm_year;
+		first = __year_to_secs(year, 0);
+		if (__secs_to_tm(first, &date)) return 0;
+		weekday = tm->tm_wday;
+		if (state.week_mode == 'V') {
+			day = 3 - (date.tm_wday + 2) % 7 + (state.week - 1) * 7
+			      + (weekday + 6) % 7;
+			if (__secs_to_tm(first + (day + 3 - (weekday + 6) % 7) * 86400LL, &date) ||
+			    date.tm_year != year) return 0;
+		} else {
+			if (state.week_mode == 'W') {
+				weekday = (weekday + 6) % 7;
+				date.tm_wday = (date.tm_wday + 6) % 7;
+			}
+			day = (7 - date.tm_wday) % 7 + (state.week - 1) * 7 + weekday;
+		}
+		if (__secs_to_tm(first + day * 86400LL, &date)) return 0;
+		tm->tm_year = date.tm_year;
+		tm->tm_mon = date.tm_mon;
+		tm->tm_mday = date.tm_mday;
+		tm->tm_yday = date.tm_yday;
+		tm->tm_wday = date.tm_wday;
 	}
 	return (char *)s;
 }

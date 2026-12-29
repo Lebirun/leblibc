@@ -128,7 +128,7 @@ static int do_glob(char **bufp, size_t *capacity, size_t pos, int type,
 			else type = DT_REG;
 		}
 		if (!type && lstat(buf, &st)) {
-			if (errno!=ENOENT && (errfunc(buf, errno) || (flags & GLOB_ERR)))
+			if (errno!=ENOENT && (errfunc(pos ? buf : ".", errno) || (flags & GLOB_ERR)))
 				return GLOB_ABORTED;
 			return 0;
 		}
@@ -148,7 +148,7 @@ static int do_glob(char **bufp, size_t *capacity, size_t pos, int type,
 	}
 	dir = opendir(pos ? buf : ".");
 	if (!dir) {
-		if (errfunc(buf, errno) || (flags & GLOB_ERR))
+		if (errfunc(pos ? buf : ".", readerr) || (flags & GLOB_ERR))
 			return GLOB_ABORTED;
 		return 0;
 	}
@@ -215,7 +215,7 @@ static void freelist(struct match *head)
 
 static int sort(const void *a, const void *b)
 {
-	return strcmp(*(const char **)a, *(const char **)b);
+	return strcoll(*(const char **)a, *(const char **)b);
 }
 
 static int expand_tilde(char **pat, char **bufp, size_t *capacity, size_t *pos)
@@ -262,6 +262,8 @@ static int expand_tilde(char **pat, char **bufp, size_t *capacity, size_t *pos)
 		}
 		if (result || !res) {
 			free(scratch);
+			if (delim) name_end[-1] = delim;
+			*pat = p - 1;
 			return result == ENOMEM ? GLOB_NOSPACE : GLOB_NOMATCH;
 		}
 		home = pw.pw_dir;
@@ -325,13 +327,15 @@ int glob(const char *restrict pat, int flags, int (*errfunc)(const char *path, i
 		s = p;
 		if ((flags & (GLOB_TILDE | GLOB_TILDE_CHECK)) && *p == '~')
 			error = expand_tilde(&s, &buf, &capacity, &pos);
+		if (error == GLOB_NOMATCH && !(flags & GLOB_TILDE_CHECK))
+			error = 0;
 		if (!error)
 			error = do_glob(&buf, &capacity, pos, 0, s, flags,
 			                errfunc, &tail);
 		free(p);
 	}
 
-	if (error == GLOB_NOSPACE) {
+	if (error) {
 		freelist(&head);
 		free(buf);
 		return error;

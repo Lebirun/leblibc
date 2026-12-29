@@ -28,6 +28,7 @@ char *setlocale(int cat, const char *name)
 
 	
 	if (cat == LC_ALL) {
+		tmp_locale = libc.global_locale;
 		if (name) {
 			p = name;
 			for (i=0; i<LC_ALL; i++) {
@@ -49,13 +50,12 @@ char *setlocale(int cat, const char *name)
 				}
 				tmp_locale.cat[i] = lm;
 			}
-			libc.global_locale = tmp_locale;
 		}
 		length = 0;
 		same = 0;
 		for (i=0; i<LC_ALL; i++) {
-			lm = libc.global_locale.cat[i];
-			if (lm == libc.global_locale.cat[0]) same++;
+			lm = tmp_locale.cat[i];
+			if (lm == tmp_locale.cat[0]) same++;
 			part = lm ? lm->name : "C";
 			part_length = strlen(part);
 			if (length > SIZE_MAX-part_length-1) {
@@ -65,8 +65,9 @@ char *setlocale(int cat, const char *name)
 			length += part_length+1;
 		}
 		if (same == LC_ALL) {
-			part = libc.global_locale.cat[0] ?
-				libc.global_locale.cat[0]->name : "C";
+			part = tmp_locale.cat[0] ?
+				tmp_locale.cat[0]->name : "C";
+			if (name) libc.global_locale = tmp_locale;
 			UNLOCK(__locale_lock);
 			return (char *)part;
 		}
@@ -86,7 +87,7 @@ char *setlocale(int cat, const char *name)
 		}
 		length = 0;
 		for (i=0; i<LC_ALL; i++) {
-			lm = libc.global_locale.cat[i];
+			lm = tmp_locale.cat[i];
 			part = lm ? lm->name : "C";
 			part_length = strlen(part);
 			memcpy(result+length, part, part_length);
@@ -94,6 +95,7 @@ char *setlocale(int cat, const char *name)
 			result[length++] = ';';
 		}
 		result[length-1] = 0;
+		if (name) libc.global_locale = tmp_locale;
 		UNLOCK(__locale_lock);
 		return result;
 	}

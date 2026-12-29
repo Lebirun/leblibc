@@ -305,8 +305,7 @@ static size_t scan_trans(long long t, int local, size_t *alt)
 	int scale = 3 - (trans == zi+44);
 	uint64_t x;
 	int off = 0;
-
-	size_t a = 0, n = (index-trans)>>scale, m;
+	size_t a = 0, n = (index-trans)>>scale, m, i, j;
 
 	if (!n) {
 		if (alt) *alt = 0;
@@ -330,14 +329,13 @@ static size_t scan_trans(long long t, int local, size_t *alt)
 
 	
 	n = (index-trans)>>scale;
-	if (a == n-1) return -1;
 	if (a == 0) {
 		x = zi_read32(trans);
 		if (scale == 3) x = x<<32 | zi_read32(trans + 4);
 		else x = (int32_t)x;
 		
-		size_t j = 0;
-		for (size_t i=abbrevs-types; i; i-=6) {
+		j = 0;
+		for (i=abbrevs-types; i; i-=6) {
 			if (!types[i-6+4]) j = i-6;
 		}
 		if (local) off = (int32_t)zi_read32(types + j);
@@ -349,6 +347,8 @@ static size_t scan_trans(long long t, int local, size_t *alt)
 	}
 
 	
+	if (a == n-1) return -1;
+
 	if (alt) {
 		if (a && types[6*index[a-1]+4] != types[6*index[a]+4])
 			*alt = index[a-1];
